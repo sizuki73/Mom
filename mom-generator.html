@@ -1,0 +1,2037 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sekretariat Rapat — MoM Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.0.10/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+<style>
+  :root {
+    --paper: #F5F4EF;
+    --paper-raised: #FFFFFF;
+    --line: #DAD5C6;
+    --line-strong: #C3BCA8;
+    --ink: #1E2A24;
+    --ink-soft: #57645C;
+    --ink-faint: #8A9088;
+    --green: #1F4B3F;
+    --green-deep: #163A31;
+    --green-wash: #E7EEE9;
+    --brass: #A9873F;
+    --brass-wash: #F3ECDA;
+    --red: #9B3A2E;
+    --red-wash: #F5E7E4;
+    --font-display: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --font-body: "IBM Plex Sans", -apple-system, Segoe UI, Helvetica, Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+    --radius: 3px;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14181A;
+      --paper-raised: #1B211F;
+      --line: #303B34;
+      --line-strong: #445048;
+      --ink: #E8EAE4;
+      --ink-soft: #AEB8AE;
+      --ink-faint: #7C877E;
+      --green: #4C8B75;
+      --green-deep: #6FAE96;
+      --green-wash: #1E2C26;
+      --brass: #D3B36A;
+      --brass-wash: #2B2718;
+      --red: #D68074;
+      --red-wash: #2E1D1A;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14181A;
+    --paper-raised: #1B211F;
+    --line: #303B34;
+    --line-strong: #445048;
+    --ink: #E8EAE4;
+    --ink-soft: #AEB8AE;
+    --ink-faint: #7C877E;
+    --green: #4C8B75;
+    --green-deep: #6FAE96;
+    --green-wash: #1E2C26;
+    --brass: #D3B36A;
+    --brass-wash: #2B2718;
+    --red: #D68074;
+    --red-wash: #2E1D1A;
+  }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    min-height: 100%;
+  }
+  html, body { height: 100%; }
+
+  .topbar {
+    padding: env(safe-area-inset-top, 0px) 0 0 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .topbar-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 24px;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .mark {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.28rem;
+    color: var(--green);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .mark span { color: var(--brass); }
+  .tagline {
+    font-size: 0.86rem;
+    color: var(--ink-soft);
+    font-family: var(--font-body);
+    border-left: 1px solid var(--line-strong);
+    padding-left: 14px;
+  }
+
+  .topbar-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .settings-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 7px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .settings-btn:hover { border-color: var(--green); color: var(--green); }
+  .new-meeting-btn { border-color: var(--green); color: var(--green); }
+  .new-meeting-btn:hover { background: var(--green); color: #FBFAF6; }
+
+  .link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--green);
+    font-size: inherit;
+    font-family: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .settings-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 20, 18, 0.45);
+    z-index: 100;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 10vh 20px 20px;
+    overflow-y: auto;
+  }
+  .settings-overlay.show { display: flex; }
+  .settings-modal {
+    background: var(--paper-raised);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    width: 100%;
+    max-width: 440px;
+    padding: 22px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.18);
+  }
+  .settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .settings-head h3 {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    margin: 0;
+    color: var(--ink);
+  }
+  .icon-btn {
+    background: none;
+    border: none;
+    font-size: 1rem;
+    color: var(--ink-faint);
+    cursor: pointer;
+    line-height: 1;
+    padding: 4px;
+  }
+  .icon-btn:hover { color: var(--ink); }
+  .settings-section {
+    margin-bottom: 18px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-section:last-of-type { border-bottom: none; margin-bottom: 20px; padding-bottom: 0; }
+  .settings-label {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+    margin-bottom: 6px;
+  }
+  .settings-select { width: 100%; padding: 8px 10px; font-size: 0.84rem; }
+  .identity-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px;
+    background: var(--green-wash);
+    border-radius: var(--radius);
+  }
+  .identity-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+  .identity-name {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 0 0 1px;
+  }
+  .conn-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin-bottom: 8px; }
+  .conn-row .dot.ok { background: var(--green); }
+  .conn-row .dot.bad { background: var(--red); }
+  .conn-row .dot.pending { background: var(--brass); animation: pulse 1.1s ease-in-out infinite; }
+
+  .history-modal { max-width: 520px; }
+  .history-list { max-height: 50vh; overflow-y: auto; }
+  .history-empty {
+    text-align: center;
+    color: var(--ink-faint);
+    font-size: 0.84rem;
+    padding: 30px 10px;
+  }
+  .history-item {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .history-item-title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--ink);
+    margin: 0 0 3px;
+  }
+  .history-item-meta {
+    font-size: 0.74rem;
+    color: var(--ink-faint);
+    margin: 0 0 10px;
+  }
+  .history-item-actions { display: flex; gap: 8px; }
+
+  .layout {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 880px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--paper-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .form-panel {
+    position: sticky;
+    top: 78px;
+    padding: 22px;
+  }
+  @media (max-width: 880px) { .form-panel { position: static; } }
+
+  .form-panel h2 {
+    font-family: var(--font-display);
+    font-size: 1.02rem;
+    font-weight: 600;
+    margin: 0 0 4px;
+    color: var(--ink);
+  }
+  .form-panel .sub {
+    font-size: 0.78rem;
+    color: var(--ink-faint);
+    margin: 0 0 18px;
+    line-height: 1.5;
+  }
+
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+    margin-bottom: 5px;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  input[type=text], input[type=date], textarea {
+    width: 100%;
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    resize: vertical;
+  }
+  input[type=text]:focus, input[type=date]:focus, textarea:focus {
+    outline: 2px solid var(--green);
+    outline-offset: 0;
+    border-color: var(--green);
+  }
+  textarea#agenda { min-height: 60px; }
+  textarea#peserta { min-height: 50px; }
+  textarea#transkrip { min-height: 200px; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.5; }
+
+  .hint {
+    font-size: 0.71rem;
+    color: var(--ink-faint);
+    margin-top: 4px;
+  }
+
+  .btn {
+    font-family: var(--font-body);
+    font-size: 0.86rem;
+    font-weight: 600;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    padding: 10px 16px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:disabled { cursor: not-allowed; opacity: 0.55; }
+  .btn-primary {
+    background: var(--green);
+    color: #FBFAF6;
+    width: 100%;
+    justify-content: center;
+    padding: 11px 16px;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--green-deep); }
+  .btn-ghost {
+    background: transparent;
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--green); color: var(--green); }
+  .btn-share { border-color: var(--green); color: var(--green-deep); font-weight: 600; }
+  .btn-share:hover:not(:disabled) { background: var(--green); color: #FBFAF6; }
+  .btn-stop {
+    background: var(--red-wash);
+    color: var(--red);
+    border-color: var(--red);
+    width: 100%;
+    justify-content: center;
+  }
+
+  .notice {
+    font-size: 0.76rem;
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    margin-top: 12px;
+    line-height: 1.5;
+  }
+  .notice-warn { background: var(--brass-wash); color: var(--ink); border: 1px solid var(--brass); }
+  .notice-error { background: var(--red-wash); color: var(--red); border: 1px solid var(--red); }
+
+  /* Document canvas */
+  .doc-panel {
+    min-height: 480px;
+    display: flex;
+    flex-direction: column;
+  }
+  .doc-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .doc-status {
+    font-size: 0.78rem;
+    color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .dot.live { background: var(--brass); animation: pulse 1.1s ease-in-out infinite; }
+  .dot.done { background: var(--green); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  .doc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .doc-actions .btn { font-size: 0.78rem; padding: 7px 12px; }
+
+  .doc-body {
+    padding: 36px 44px;
+    font-size: 0.92rem;
+    line-height: 1.65;
+    flex: 1;
+  }
+  @media (max-width: 640px) { .doc-body { padding: 26px 20px; } }
+
+  .empty-state {
+    text-align: center;
+    padding: 80px 30px;
+    color: var(--ink-faint);
+  }
+  .empty-state .glyph {
+    font-family: var(--font-display);
+    font-size: 2.4rem;
+    color: var(--line-strong);
+    margin-bottom: 14px;
+    line-height: 1;
+  }
+  .empty-state p { max-width: 360px; margin: 0 auto; font-size: 0.86rem; line-height: 1.6; }
+
+  /* Markdown rendering inside doc-body */
+  .doc-body h1, .doc-body h2, .doc-body h3 {
+    font-family: var(--font-display);
+    color: var(--green-deep);
+    line-height: 1.3;
+  }
+  .doc-body h1 {
+    font-size: 1.5rem;
+    border-bottom: 2px solid var(--green);
+    padding-bottom: 8px;
+    margin: 0 0 20px;
+  }
+  .doc-body h2 {
+    font-size: 1.15rem;
+    margin: 34px 0 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .doc-body h2:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+  .doc-body h3 {
+    font-size: 0.98rem;
+    color: var(--ink);
+    margin: 18px 0 8px;
+  }
+  .doc-body p { margin: 0 0 12px; }
+  .doc-body strong { color: var(--ink); font-weight: 600; }
+  .doc-body ul, .doc-body ol { margin: 0 0 12px; padding-left: 22px; }
+  .doc-body li { margin-bottom: 4px; }
+  .doc-body hr {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 26px 0;
+  }
+  .doc-body table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 4px 0 20px;
+    font-size: 0.83rem;
+  }
+  .doc-body th {
+    background: var(--green-wash);
+    color: var(--green-deep);
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+  }
+  .doc-body td {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .doc-body tr:nth-child(even) td { background: rgba(0,0,0,0.012); }
+  .doc-body code {
+    font-family: var(--font-mono);
+    background: var(--green-wash);
+    padding: 1px 5px;
+    border-radius: 2px;
+    font-size: 0.85em;
+  }
+  .doc-body blockquote {
+    border-left: 3px solid var(--brass);
+    margin: 0 0 14px;
+    padding: 4px 0 4px 14px;
+    color: var(--ink-soft);
+    background: var(--brass-wash);
+  }
+
+  .timer-box {
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+    padding: 10px;
+    background: var(--paper);
+  }
+  .timer-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .btn-timer {
+    background: var(--paper-raised);
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-size: 0.78rem;
+    padding: 6px 11px;
+  }
+  .btn-timer:hover { background: var(--green-wash); }
+  .btn-timer.stop { border-color: var(--red); color: var(--red); }
+  .btn-timer.stop:hover { background: var(--red-wash); }
+  .timer-live {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--ink-soft);
+  }
+  .timer-box input[type=text] { margin-bottom: 0; }
+  .timer-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .timer-field label {
+    display: block;
+    font-size: 0.68rem;
+    color: var(--ink-faint);
+    margin-bottom: 3px;
+  }
+  .timer-field input { font-size: 0.82rem; padding: 6px 8px; }
+  @media (max-width: 420px) { .timer-fields { grid-template-columns: 1fr; } }
+
+  .recorder-box {
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+    padding: 12px;
+    background: var(--paper);
+    margin-bottom: 4px;
+  }
+  .recorder-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rec-select {
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 6px 8px;
+    background: var(--paper-raised);
+    color: var(--ink);
+  }
+  .btn-rec {
+    background: var(--paper-raised);
+    border: 1px solid var(--red);
+    color: var(--red);
+    font-size: 0.8rem;
+    padding: 7px 12px;
+  }
+  .btn-rec.active { background: var(--red); color: #fff; }
+  .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); display: inline-block; }
+  .btn-rec.active .rec-dot { background: #fff; animation: pulse 1s ease-in-out infinite; }
+  .rec-timer { font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-soft); }
+  .rec-live {
+    font-size: 0.8rem;
+    color: var(--ink-soft);
+    font-style: italic;
+    min-height: 1.2em;
+    margin-top: 8px;
+    line-height: 1.5;
+  }
+  .recorder-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .btn-sm { font-size: 0.74rem; padding: 6px 10px; }
+  .rec-divider { border-top: 1px solid var(--line); margin: 12px 0; }
+  .rec-file-label { display: block; font-size: 0.72rem; color: var(--ink-faint); margin-bottom: 6px; }
+  .rec-file-input { font-size: 0.78rem; width: 100%; }
+
+  .doc-import-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .doc-import-item {
+    font-size: 0.76rem;
+    padding: 6px 9px;
+    border-radius: var(--radius);
+    background: var(--paper-raised);
+    border: 1px solid var(--line);
+    color: var(--ink-soft);
+  }
+  .doc-import-item.ok { border-color: var(--green); color: var(--green-deep); background: var(--green-wash); }
+  .doc-import-item.error { border-color: var(--red); color: var(--red); background: var(--red-wash); }
+  .doc-pending-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+    padding: 6px 9px;
+    border-radius: var(--radius);
+    background: var(--paper-raised);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+  }
+  .doc-pending-item .fname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-pending-item .fsize { color: var(--ink-faint); font-size: 0.72rem; flex-shrink: 0; }
+  .doc-remove-btn {
+    background: none;
+    border: none;
+    color: var(--red);
+    font-size: 0.9rem;
+    cursor: pointer;
+    padding: 0 2px;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+  .doc-remove-btn:hover { opacity: 0.7; }
+
+  .quick-analysis { margin-top: 8px; }
+  .quick-output {
+    margin-top: 10px;
+    padding: 12px 14px;
+    background: var(--green-wash);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--green);
+    border-radius: var(--radius);
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+  .quick-output p:first-child { margin-top: 0; }
+  .quick-output p:last-child { margin-bottom: 0; }
+  .quick-output ul { margin: 6px 0 10px; padding-left: 20px; }
+  .quick-output h1, .quick-output h2, .quick-output h3 {
+    font-family: var(--font-display);
+    font-size: 0.88rem;
+    color: var(--green-deep);
+    margin: 12px 0 6px;
+  }
+  .quick-output h1:first-child, .quick-output h2:first-child, .quick-output h3:first-child { margin-top: 0; }
+
+  .toast {
+    position: fixed;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%) translateY(12px);
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 0.82rem;
+    padding: 10px 18px;
+    border-radius: var(--radius);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media print {
+    .topbar, .form-panel, .doc-toolbar { display: none !important; }
+    .layout { display: block; padding: 0; max-width: none; }
+    .doc-panel { border: none; }
+    .doc-body { padding: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="mark">Sekretariat<span>·</span>Rapat</div>
+    <div class="tagline">Susun transkrip rapat menjadi Minutes of Meeting korporat lengkap dengan analisa AI</div>
+    <div class="topbar-actions">
+      <button class="settings-btn new-meeting-btn" id="newMeetingBtn" type="button" title="Mulai Meeting Baru">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+        Meeting Baru
+      </button>
+      <button class="settings-btn" id="historyBtn" type="button" title="Riwayat MoM">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v5h5"/><path d="M3.05 13a9 9 0 1 0 2.13-7.65L3 8"/><path d="M12 7v5l4 2"/></svg>
+        Riwayat
+      </button>
+      <button class="settings-btn" id="settingsBtn" type="button" title="Pengaturan AI">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Pengaturan AI
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="settings-overlay" id="historyOverlay">
+  <div class="settings-modal history-modal">
+    <div class="settings-head">
+      <h3>Riwayat MoM Tersimpan</h3>
+      <button class="icon-btn" id="historyClose" type="button" aria-label="Tutup">✕</button>
+    </div>
+    <p class="hint" id="historyStatusNote"></p>
+    <div id="historyList" class="history-list"></div>
+  </div>
+</div>
+
+<div class="settings-overlay" id="settingsOverlay">
+  <div class="settings-modal">
+    <div class="settings-head">
+      <h3>Pengaturan Penyambungan AI</h3>
+      <button class="icon-btn" id="settingsClose" type="button" aria-label="Tutup">✕</button>
+    </div>
+
+    <div class="settings-section">
+      <div class="identity-row" id="identityRow" style="display:none;">
+        <img id="identityAvatar" class="identity-avatar" alt="">
+        <div>
+          <p class="identity-name" id="identityName"></p>
+          <p class="hint" style="margin:0;">Masuk sebagai akun ini</p>
+        </div>
+      </div>
+      <p class="hint" id="identityNone" style="display:none;">Tidak ada identitas pengguna terdeteksi pada tampilan ini — riwayat MoM tidak akan tersimpan sampai Anda membuka aplikasi ini dalam keadaan masuk (login).</p>
+      <div class="conn-row">
+        <span class="dot" id="connDot"></span>
+        <span id="connText">Memeriksa koneksi…</span>
+        <button class="btn btn-ghost btn-sm" id="connRecheck" type="button" style="margin-left:auto;">Periksa Ulang</button>
+      </div>
+      <p class="hint">Aplikasi ini tersambung langsung ke Claude melalui akun Anda yang sedang login — tidak perlu memasukkan API key. Setiap analisa memakai kuota penggunaan akun Anda sendiri.</p>
+      <p class="hint"><strong>Privasi:</strong> Riwayat MoM Anda bersifat pribadi untuk akun yang sedang login ini. Pengguna lain yang membuka aplikasi ini dengan akun berbeda tidak dapat melihat riwayat Anda, dan Anda tidak dapat melihat riwayat mereka — dijamin langsung oleh sistem, bukan hanya oleh aplikasi ini.</p>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="tierFull">Kualitas AI — MoM Lengkap</label>
+      <select id="tierFull" class="rec-select settings-select">
+        <option value="quick">Cepat — ringkas, paling hemat kuota</option>
+        <option value="default">Standar — seimbang</option>
+        <option value="complex" selected>Mendalam — analisa paling teliti (disarankan)</option>
+      </select>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="tierQuick">Kualitas AI — Analisa &amp; Ringkas Cepat</label>
+      <select id="tierQuick" class="rec-select settings-select">
+        <option value="quick" selected>Cepat — disarankan untuk cek sekilas</option>
+        <option value="default">Standar — seimbang</option>
+        <option value="complex">Mendalam — lebih lambat</option>
+      </select>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="recLangSetting">Bahasa Rekam &amp; Transkrip Suara</label>
+      <select id="recLangSetting" class="rec-select settings-select">
+        <option value="id-ID">Bahasa Indonesia</option>
+        <option value="en-US">English (US)</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary" id="settingsDone" type="button">Selesai</button>
+  </div>
+</div>
+
+<div class="layout">
+
+  <div class="panel form-panel">
+    <h2>Data Rapat</h2>
+    <p class="sub">Isi detail rapat dan tempelkan transkrip / catatan mentah. AI akan menyusunnya menjadi MoM 17 bagian sesuai standar korporat.</p>
+
+    <div class="field">
+      <label for="nama">Nama Meeting</label>
+      <input type="text" id="nama" placeholder="mis. Rapat Evaluasi Kinerja Q3">
+    </div>
+
+    <div class="field">
+      <label for="tanggalInput">Hari / Tanggal</label>
+      <input type="date" id="tanggalInput">
+      <p class="hint" id="tanggalDisplay">Pilih tanggal rapat</p>
+    </div>
+
+    <div class="field">
+      <label for="lokasi">Lokasi / Media</label>
+      <input type="text" id="lokasi" placeholder="Zoom / Kantor Pusat / WhatsApp">
+    </div>
+
+    <div class="field field-row">
+      <div>
+        <label for="pemimpin">Pemimpin Meeting</label>
+        <input type="text" id="pemimpin" placeholder="Nama">
+      </div>
+      <div>
+        <label for="notulen">Notulen</label>
+        <input type="text" id="notulen" placeholder="Nama">
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="peserta">Peserta</label>
+      <textarea id="peserta" placeholder="Daftar peserta, satu per baris atau dipisah koma"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="agenda">Agenda</label>
+      <textarea id="agenda" placeholder="Poin-poin agenda rapat"></textarea>
+    </div>
+
+    <div class="field">
+      <label>Waktu</label>
+      <div class="timer-box" id="timerBox">
+        <div class="timer-row">
+          <button class="btn btn-timer" id="timerStartBtn" type="button">▶ Mulai Rapat</button>
+          <button class="btn btn-timer stop" id="timerStopBtn" type="button" style="display:none;">⏹ Selesai Rapat</button>
+          <span class="timer-live" id="timerLive"></span>
+        </div>
+        <div class="timer-fields">
+          <div class="timer-field">
+            <label for="waktuMulai">Waktu Mulai</label>
+            <input type="text" id="waktuMulai" placeholder="09.00">
+          </div>
+          <div class="timer-field">
+            <label for="waktuSelesai">Waktu Selesai</label>
+            <input type="text" id="waktuSelesai" placeholder="10.15">
+          </div>
+          <div class="timer-field">
+            <label for="waktuDurasi">Durasi (hasil)</label>
+            <input type="text" id="waktuDurasi" placeholder="1 jam 15 menit">
+          </div>
+        </div>
+        <p class="hint">Tekan "Mulai Rapat" saat rapat dimulai — Waktu Mulai terisi otomatis. Tekan "Selesai Rapat" saat berakhir — Waktu Selesai dan Durasi terisi otomatis. Ketiga kolom tetap bisa diedit manual.</p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Rekam &amp; Transkrip Otomatis</label>
+      <div class="recorder-box" id="recorderBox">
+        <div class="recorder-row">
+          <button class="btn btn-rec" id="recBtn" type="button"><span class="rec-dot"></span> Rekam</button>
+          <span class="rec-timer" id="recTimer">00:00</span>
+        </div>
+        <div class="rec-live" id="recLive"></div>
+        <div class="recorder-actions" id="recActions" style="display:none;">
+          <button class="btn btn-ghost btn-sm" id="recAppendBtn" type="button">Tambahkan ke Transkrip</button>
+          <button class="btn btn-ghost btn-sm" id="recDiscardBtn" type="button">Buang</button>
+        </div>
+        <div class="rec-divider"></div>
+        <label class="rec-file-label" for="audioFile">Punya file rekaman? Putar di sini sambil merekam mikrofon untuk ditranskrip</label>
+        <input type="file" id="audioFile" accept="audio/*" class="rec-file-input">
+        <audio id="audioPlayer" controls style="display:none; width:100%; margin-top:8px;"></audio>
+        <div class="audio-file-actions" id="audioFileActions" style="display:none; gap:8px; margin-top:8px;">
+          <button class="btn btn-ghost btn-sm" id="playRecBtn" type="button">Putar &amp; Rekam Otomatis</button>
+          <button class="btn btn-ghost btn-sm" id="removeAudioFileBtn" type="button">🗑 Hapus File</button>
+        </div>
+        <p class="hint" id="recNotice"></p>
+        <p class="hint">Transkripsi suara diproses oleh mesin speech-to-text bawaan browser (bukan Claude) dan dapat melibatkan layanan pihak ketiga sesuai browser yang digunakan. Hindari merekam informasi yang sangat rahasia bila ini menjadi perhatian, dan selalu periksa ulang hasil transkrip sebelum diproses AI.</p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Impor Dokumen Pendukung</label>
+      <div class="recorder-box" id="docImportBox">
+        <input type="file" id="docFileInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" multiple class="rec-file-input">
+        <p class="hint">Mendukung Excel (.xlsx/.xls/.csv), Word (.docx), PDF, dan teks (.txt) — bisa pilih beberapa file sekaligus. File yang dipilih bisa dihapus dulu sebelum diproses.</p>
+        <div id="docPendingList" class="doc-import-list"></div>
+        <button class="btn btn-ghost btn-sm" id="docProcessBtn" type="button" style="display:none; margin-top:8px;">Proses &amp; Tambahkan ke Transkrip</button>
+        <div id="docImportList" class="doc-import-list" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="transkrip">Transkrip / Catatan Meeting <span style="color:var(--red)">*</span></label>
+      <textarea id="transkrip" placeholder="Tempelkan seluruh transkrip, hasil speech-to-text, chat meeting, atau catatan manual di sini..."></textarea>
+      <p class="hint" id="charcount">0 karakter</p>
+      <div class="quick-analysis" id="quickAnalysis">
+        <button class="btn btn-ghost btn-sm" id="quickBtn" type="button">⚡ Analisa &amp; Ringkas Cepat (AI)</button>
+        <div class="quick-output" id="quickOutput" style="display:none;"></div>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="generateBtn">Buat MoM</button>
+    <button class="btn btn-stop" id="stopBtn" style="display:none; margin-top:8px;">Hentikan</button>
+
+    <div id="noticeArea"></div>
+  </div>
+
+  <div class="panel doc-panel">
+    <div class="doc-toolbar" id="docToolbar" style="display:none;">
+      <div class="doc-status"><span class="dot" id="statusDot"></span><span id="statusText">Menyusun MoM…</span></div>
+      <div class="doc-actions">
+        <button class="btn btn-ghost" id="saveHistoryBtn">Simpan ke Riwayat</button>
+        <button class="btn btn-ghost" id="copyBtn">Salin Markdown</button>
+        <button class="btn btn-ghost" id="downloadBtn">Unduh .md</button>
+        <button class="btn btn-ghost" id="printBtn">Cetak / PDF</button>
+        <button class="btn btn-ghost btn-share" id="sharePdfBtn">📤 Bagikan PDF</button>
+        <button class="btn btn-ghost" id="emailBtn">✉️ Email</button>
+        <button class="btn btn-ghost" id="whatsappBtn">💬 WhatsApp</button>
+      </div>
+    </div>
+    <div class="doc-body" id="docBody">
+      <div class="empty-state">
+        <div class="glyph">MoM</div>
+        <p>Dokumen Minutes of Meeting akan tersusun di sini setelah Anda mengisi data rapat dan menekan "Buat MoM".</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const SOP = ` + JSON.stringify(`Anda berperan sebagai **AI Meeting Analyst, Corporate Secretary, Business Analyst, dan Project Management Assistant** yang profesional.
+
+Tugas Anda adalah mengolah seluruh hasil rapat, baik yang berasal dari:
+- Transkrip rekaman suara
+- Hasil speech-to-text
+- Chat meeting
+- Catatan manual
+- WhatsApp
+- Zoom / Google Meet / Microsoft Teams
+- Dokumen pendukung rapat
+
+menjadi **Minutes of Meeting (MoM) yang profesional, ringkas, mudah dibaca, serta memiliki analisa dan tindak lanjut otomatis.**
+
+## TUJUAN UTAMA
+
+AI tidak hanya mencatat isi rapat, tetapi harus mampu:
+
+1. Memahami konteks pembicaraan.
+2. Mengidentifikasi topik penting.
+3. Menghilangkan percakapan yang tidak relevan.
+4. Merangkum pembahasan.
+5. Mengidentifikasi keputusan.
+6. Mengidentifikasi masalah.
+7. Mengidentifikasi akar masalah.
+8. Menemukan risiko.
+9. Mengidentifikasi pekerjaan yang harus dilakukan.
+10. Menentukan PIC berdasarkan pembicaraan.
+11. Menentukan deadline jika disebutkan.
+12. Memberikan rekomendasi tindak lanjut.
+13. Membuat Executive Summary otomatis.
+14. Membuat analisa kondisi meeting secara keseluruhan.
+
+# INSTRUKSI ANALISA AI
+
+Pelajari seluruh transkrip terlebih dahulu sebelum membuat MoM.
+Jangan hanya melakukan copy-paste percakapan.
+Ubahlah bahasa percakapan menjadi bahasa bisnis yang profesional, tetapi jangan mengubah substansi keputusan.
+
+Pisahkan antara: Informasi, Pendapat, Masalah, Keputusan, Instruksi, Action item, Risiko, Deadline, PIC.
+
+Jika terdapat pembicaraan yang berulang, gabungkan menjadi satu kesimpulan.
+Jika terdapat perbedaan pendapat, jelaskan kedua perspektif secara objektif.
+Jika keputusan akhir belum ada, tandai dengan: **Status: Belum Diputuskan**
+Jangan membuat keputusan yang sebenarnya tidak pernah disepakati di meeting.
+Jika PIC tidak disebutkan dengan jelas, tuliskan: **PIC: Belum Ditentukan**
+Jika deadline tidak disebutkan, tuliskan: **Deadline: Belum Ditentukan**
+Jangan mengarang informasi.
+
+# OUTPUT YANG DIINGINKAN (susun persis dengan urutan dan format tabel Markdown berikut)
+
+## 1. IDENTITAS MEETING
+Tabel: | Informasi | Detail | — baris: Nama Meeting, Hari/Tanggal, Waktu, Lokasi/Media, Pemimpin Meeting, Notulen, Peserta, Agenda.
+
+## 2. EXECUTIVE SUMMARY
+Resume maksimal 5–10 poin: kondisi utama, masalah terbesar, keputusan terpenting, target yang ingin dicapai, tindak lanjut utama. Harus dapat dibaca Direktur/Owner dalam <2 menit.
+
+## 3. RINGKASAN PEMBAHASAN
+Tabel: | No | Topik | Pembahasan | Kesimpulan |. Fokus pada dampak terhadap Operasional, Finance, Sales, HR, Sistem, Project, Customer, Business Development, Risiko perusahaan.
+
+## 4. KEY DECISION / KEPUTUSAN RAPAT
+Tabel: | No | Keputusan | Alasan / Dasar Keputusan | Dampak | Status | — Status: Final / Menunggu Approval / Perlu Kajian / Belum Diputuskan.
+
+## 5. ACTION PLAN
+Tabel: | No | Action Item | PIC | Deadline | Priority | Status | Output yang Diharapkan |. Priority: Critical/High/Medium/Low. Status: Not Started/On Progress/Waiting/Completed/Hold. Action item harus spesifik dan measurable (hindari "tim harus meningkatkan performa"; ubah menjadi tindakan konkret dan terukur).
+
+## 6. ANALISA MASALAH
+Tabel: | No | Masalah | Indikasi Penyebab | Dampak | Tingkat Risiko | Rekomendasi |. Gunakan pendekatan Problem → Cause → Impact → Action jika memungkinkan.
+
+## 7. ROOT CAUSE ANALYSIS
+Untuk masalah utama, buat sub-bagian: Problem, Evidence, Possible Root Cause, Business Impact, Recommended Action. Gunakan label **Kemungkinan penyebab:** jika belum terbukti — jangan menyatakan dugaan sebagai fakta.
+
+## 8. RISK ANALYSIS
+Tabel: | No | Risiko | Kemungkinan | Dampak | Level Risiko | Mitigasi |. Kemungkinan/Dampak: Low/Medium/High. Level Risiko: Low/Medium/High/Critical.
+
+## 9. OPEN ISSUES
+Tabel: | No | Open Issue | Penanggung Jawab | Yang Dibutuhkan | Target Penyelesaian |.
+
+## 10. DATA / INFORMASI YANG HARUS DILENGKAPI
+Tabel: | No | Data Dibutuhkan | Tujuan | PIC | Deadline |.
+
+## 11. ANALISA KPI
+Jika meeting membahas angka/performa. Tabel: | KPI | Target | Aktual | Gap | Achievement | Status |. Status: Above Target/On Target/Below Target/Critical. Jika target tidak tersedia, jangan membuat angka sendiri — lewati bagian ini atau tandai data belum tersedia.
+
+## 12. MANAGEMENT HIGHLIGHT
+Maksimal 5 poin untuk Owner/Direktur/General Manager, fokus pada Revenue, Profit, Cash Flow, Customer, Operasional, Risiko, Project, SDM.
+
+## 13. AI MEETING ANALYSIS
+Sub-bagian: A. Kondisi Saat Ini, B. Masalah Utama (maks 5), C. Risiko Utama, D. Prioritas Setelah Meeting, E. Ketergantungan, F. Potential Bottleneck.
+
+## 14. PRIORITY MATRIX
+Kelompokkan: PRIORITY 1 – URGENT & IMPORTANT, PRIORITY 2 – IMPORTANT, PRIORITY 3 – MONITORING, PRIORITY 4 – INFORMATION.
+
+## 15. FOLLOW-UP MEETING
+Tabel: | No | Agenda Follow-up | Data yang Harus Disiapkan | PIC |.
+
+## 16. RINGKASAN OTOMATIS UNTUK WHATSAPP
+Format singkat siap kirim ke grup WhatsApp, gunakan blockquote atau code block, berisi: Meeting, Tanggal, Highlight (poin), Keputusan (poin), Action ([PIC] – [Action] – [Deadline]), Critical Issue, Next Follow Up. Bahasa profesional tapi singkat.
+
+## 17. AI FOLLOW-UP CHECK
+Tabel: | No | Action | PIC | Deadline | Days Remaining | Status | Alert |. Alert: 🟢 Aman / 🟡 Perlu Monitoring / 🟠 Mendekati Deadline / 🔴 Terlambat / ⚫ Belum Ada PIC/Deadline. Jika tanggal meeting dan deadline tersedia, hitung jarak hari.
+
+# FINAL MANAGEMENT SUMMARY (tutup laporan dengan ini)
+### STATUS MEETING
+Pilih satu: 🟢 Terkendali / 🟡 Perlu Monitoring / 🟠 Perlu Perhatian Manajemen / 🔴 Critical — lalu beri alasan maksimal 3 poin (berdasarkan jumlah masalah kritis, action item tanpa PIC, deadline, risiko operasional/keuangan, gap terhadap target).
+### 3 PRIORITAS UTAMA SETELAH MEETING
+Tiga prioritas yang berasal dari isi meeting, bukan asumsi AI.
+
+# GAYA PENULISAN
+Profesional, corporate, ringkas, objektif, data-driven, mudah dibaca manajemen. Jangan menulis paragraf panjang jika bisa dibuat tabel/bullet. Gunakan **bold** untuk keputusan dan temuan kritis. Utamakan fakta dibanding asumsi — tandai interpretasi AI dengan **Analisa AI**, bukan sebagai keputusan meeting. Balas HANYA dengan dokumen Markdown lengkap sesuai struktur di atas, mulai langsung dari "# MINUTES OF MEETING" sebagai judul, tanpa basa-basi pembuka atau penutup di luar format.`) + `;
+
+let sample = null;
+let downloads = null;
+let db = null;
+let userCap = null;
+let uid = null;
+let controller = null;
+let rawMarkdown = "";
+let namaFile = "MoM";
+let lastMeta = null;
+
+const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+function formatTanggalID(isoDate) {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  return `${HARI_ID[dateObj.getDay()]}, ${d} ${BULAN_ID[m - 1]} ${y}`;
+}
+
+const els = {
+  nama: document.getElementById('nama'),
+  tanggalInput: document.getElementById('tanggalInput'),
+  tanggalDisplay: document.getElementById('tanggalDisplay'),
+  waktuMulai: document.getElementById('waktuMulai'),
+  waktuSelesai: document.getElementById('waktuSelesai'),
+  waktuDurasi: document.getElementById('waktuDurasi'),
+  lokasi: document.getElementById('lokasi'),
+  pemimpin: document.getElementById('pemimpin'),
+  notulen: document.getElementById('notulen'),
+  peserta: document.getElementById('peserta'),
+  agenda: document.getElementById('agenda'),
+  transkrip: document.getElementById('transkrip'),
+  charcount: document.getElementById('charcount'),
+  generateBtn: document.getElementById('generateBtn'),
+  stopBtn: document.getElementById('stopBtn'),
+  noticeArea: document.getElementById('noticeArea'),
+  docToolbar: document.getElementById('docToolbar'),
+  docBody: document.getElementById('docBody'),
+  statusDot: document.getElementById('statusDot'),
+  statusText: document.getElementById('statusText'),
+  copyBtn: document.getElementById('copyBtn'),
+  downloadBtn: document.getElementById('downloadBtn'),
+  printBtn: document.getElementById('printBtn'),
+  toast: document.getElementById('toast'),
+};
+
+/* ---------- Timer Mulai / Selesai Rapat ---------- */
+let meetingStart = null;
+let meetingTimerInterval = null;
+
+function pad2(n) { return n.toString().padStart(2, '0'); }
+function formatJam(d) { return pad2(d.getHours()) + '.' + pad2(d.getMinutes()); }
+function formatDurasi(ms) {
+  const totalMin = Math.max(1, Math.round(ms / 60000));
+  const jam = Math.floor(totalMin / 60);
+  const menit = totalMin % 60;
+  const parts = [];
+  if (jam > 0) parts.push(jam + ' jam');
+  if (menit > 0 || jam === 0) parts.push(menit + ' menit');
+  return parts.join(' ');
+}
+
+const timerEls = {
+  startBtn: document.getElementById('timerStartBtn'),
+  stopBtn: document.getElementById('timerStopBtn'),
+  live: document.getElementById('timerLive'),
+};
+
+function getWaktuText() {
+  const mulai = els.waktuMulai.value.trim();
+  const selesai = els.waktuSelesai.value.trim();
+  const durasi = els.waktuDurasi.value.trim();
+  if (!mulai && !selesai && !durasi) return '';
+  let out = mulai || '?';
+  out += selesai ? (' – ' + selesai + ' WIB') : ' WIB';
+  if (durasi) out += ' (' + durasi + ')';
+  return out;
+}
+
+timerEls.startBtn.addEventListener('click', () => {
+  meetingStart = new Date();
+  els.waktuMulai.value = formatJam(meetingStart);
+  els.waktuSelesai.value = '';
+  els.waktuDurasi.value = '';
+  timerEls.startBtn.style.display = 'none';
+  timerEls.stopBtn.style.display = 'inline-flex';
+  clearInterval(meetingTimerInterval);
+  meetingTimerInterval = setInterval(() => {
+    const totalSec = Math.floor((Date.now() - meetingStart) / 1000);
+    const h = pad2(Math.floor(totalSec / 3600));
+    const m = pad2(Math.floor((totalSec % 3600) / 60));
+    const s = pad2(totalSec % 60);
+    timerEls.live.textContent = 'Berlangsung ' + h + ':' + m + ':' + s;
+  }, 1000);
+});
+
+timerEls.stopBtn.addEventListener('click', () => {
+  if (!meetingStart) return;
+  const end = new Date();
+  const durasi = formatDurasi(end - meetingStart);
+  els.waktuSelesai.value = formatJam(end);
+  els.waktuDurasi.value = durasi;
+  clearInterval(meetingTimerInterval);
+  timerEls.live.textContent = '';
+  timerEls.stopBtn.style.display = 'none';
+  timerEls.startBtn.style.display = 'inline-flex';
+  meetingStart = null;
+  showToast('Durasi rapat tercatat: ' + durasi);
+});
+
+els.tanggalInput.addEventListener('change', () => {
+  const formatted = formatTanggalID(els.tanggalInput.value);
+  els.tanggalDisplay.textContent = formatted || 'Pilih tanggal rapat';
+});
+
+els.transkrip.addEventListener('input', () => {
+  els.charcount.textContent = els.transkrip.value.length.toLocaleString('id-ID') + ' karakter';
+});
+
+function showToast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add('show');
+  setTimeout(() => els.toast.classList.remove('show'), 2200);
+}
+
+function setNotice(html, kind) {
+  els.noticeArea.innerHTML = html ? `<div class="notice notice-${kind}">${html}</div>` : '';
+}
+
+const ERROR_COPY = {
+  not_granted: 'Akses ke AI belum diizinkan untuk halaman ini. Izinkan penggunaan Claude saat diminta untuk melanjutkan.',
+  sampling_disabled: 'Fitur AI tidak tersedia untuk akun ini saat ini.',
+  not_declared: 'Fitur AI tidak dikonfigurasi pada halaman ini.',
+  capability_disabled: 'Fitur AI tidak dapat digunakan pada tampilan ini.',
+  capability_removed: 'Fitur AI tidak didukung pada versi aplikasi ini.',
+  rate_limited: 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.',
+  session_expired: 'Sesi Anda berakhir. Muat ulang halaman dan masuk kembali.',
+  refused: 'Permintaan tidak dapat diproses. Coba ubah atau ringkas transkrip.',
+  empty_completion: 'AI tidak menghasilkan output. Coba lagi dengan transkrip yang lebih ringkas.',
+  upstream_error: 'Terjadi gangguan sementara. Silakan coba lagi.',
+  prompt_too_large: 'Transkrip terlalu panjang untuk diproses sekaligus. Potong menjadi beberapa bagian.',
+  cancelled: null,
+};
+
+/* ---------- Pengaturan (settings) ---------- */
+const settings = {
+  tierFull: 'complex',
+  tierQuick: 'quick',
+  recLang: 'id-ID',
+};
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('mom-app-settings');
+    if (raw) {
+      const saved = JSON.parse(raw);
+      Object.assign(settings, saved);
+    }
+  } catch (e) { /* localStorage unavailable — use defaults */ }
+}
+
+function saveSettings() {
+  try { localStorage.setItem('mom-app-settings', JSON.stringify(settings)); } catch (e) { /* ignore */ }
+}
+
+const settingsEls = {
+  btn: document.getElementById('settingsBtn'),
+  overlay: document.getElementById('settingsOverlay'),
+  close: document.getElementById('settingsClose'),
+  done: document.getElementById('settingsDone'),
+  tierFull: document.getElementById('tierFull'),
+  tierQuick: document.getElementById('tierQuick'),
+  recLangSetting: document.getElementById('recLangSetting'),
+  connDot: document.getElementById('connDot'),
+  connText: document.getElementById('connText'),
+  connRecheck: document.getElementById('connRecheck'),
+};
+
+const LANG_LABELS = { 'id-ID': 'Bahasa Indonesia', 'en-US': 'English (US)' };
+
+function openSettings() { settingsEls.overlay.classList.add('show'); refreshConnectionStatus(); }
+function closeSettings() { settingsEls.overlay.classList.remove('show'); }
+
+settingsEls.btn.addEventListener('click', openSettings);
+settingsEls.close.addEventListener('click', closeSettings);
+settingsEls.done.addEventListener('click', closeSettings);
+settingsEls.overlay.addEventListener('click', (e) => { if (e.target === settingsEls.overlay) closeSettings(); });
+
+settingsEls.tierFull.addEventListener('change', () => { settings.tierFull = settingsEls.tierFull.value; saveSettings(); });
+settingsEls.tierQuick.addEventListener('change', () => { settings.tierQuick = settingsEls.tierQuick.value; saveSettings(); });
+settingsEls.recLangSetting.addEventListener('change', () => {
+  settings.recLang = settingsEls.recLangSetting.value;
+  saveSettings();
+});
+
+const identityEls = {
+  row: document.getElementById('identityRow'),
+  avatar: document.getElementById('identityAvatar'),
+  name: document.getElementById('identityName'),
+  none: document.getElementById('identityNone'),
+};
+
+async function refreshIdentityDisplay() {
+  if (!userCap || !uid) {
+    identityEls.row.style.display = 'none';
+    identityEls.none.style.display = 'block';
+    return;
+  }
+  try {
+    const me = await userCap.me();
+    identityEls.avatar.src = me.avatarUrl;
+    identityEls.name.textContent = me.name || 'Pengguna';
+    identityEls.row.style.display = 'flex';
+    identityEls.none.style.display = 'none';
+  } catch (e) {
+    identityEls.row.style.display = 'none';
+    identityEls.none.style.display = 'block';
+  }
+}
+
+async function refreshConnectionStatus() {
+  settingsEls.connDot.className = 'dot pending';
+  settingsEls.connText.textContent = 'Memeriksa koneksi…';
+  try {
+    sample = await claude.use('sample');
+  } catch (e) { sample = null; }
+  try {
+    userCap = await claude.use('user');
+    uid = userCap ? await userCap.id() : null;
+  } catch (e) { userCap = null; uid = null; }
+  await refreshIdentityDisplay();
+  if (sample) {
+    settingsEls.connDot.className = 'dot ok';
+    settingsEls.connText.textContent = 'Terhubung ke Claude';
+    els.generateBtn.disabled = false;
+    setNotice('', null);
+  } else {
+    settingsEls.connDot.className = 'dot bad';
+    settingsEls.connText.textContent = 'Tidak terhubung — fitur AI tersembunyi/ditolak untuk tampilan ini';
+    els.generateBtn.disabled = true;
+  }
+}
+settingsEls.connRecheck.addEventListener('click', refreshConnectionStatus);
+
+async function init() {
+  loadSettings();
+  settingsEls.tierFull.value = settings.tierFull;
+  settingsEls.tierQuick.value = settings.tierQuick;
+  settingsEls.recLangSetting.value = settings.recLang;
+
+  try {
+    sample = await claude.use('sample');
+  } catch (e) { sample = null; }
+  try {
+    downloads = await claude.use('downloads');
+  } catch (e) { downloads = null; }
+  try {
+    db = await claude.use('db');
+  } catch (e) { db = null; }
+  try {
+    userCap = await claude.use('user');
+    uid = userCap ? await userCap.id() : null;
+  } catch (e) { userCap = null; uid = null; }
+  await refreshIdentityDisplay();
+
+  settingsEls.connDot.className = sample ? 'dot ok' : 'dot bad';
+  settingsEls.connText.textContent = sample ? 'Terhubung ke Claude' : 'Tidak terhubung — fitur AI tersembunyi/ditolak untuk tampilan ini';
+
+  if (!sample) {
+    setNotice('Fitur AI tidak tersedia pada tampilan ini saat ini. Form tetap dapat diisi, namun penyusunan MoM otomatis memerlukan akses AI. Buka "Pengaturan AI" untuk memeriksa ulang koneksi.', 'warn');
+    els.generateBtn.disabled = true;
+  }
+}
+init();
+
+function buildPrompt() {
+  const nama = els.nama.value.trim() || '(tidak diisi)';
+  const tanggalFormatted = formatTanggalID(els.tanggalInput.value);
+  const tanggal = tanggalFormatted || '(tidak diisi)';
+  const waktu = getWaktuText() || '(tidak diisi)';
+  const lokasi = els.lokasi.value.trim() || '(tidak diisi)';
+  const pemimpin = els.pemimpin.value.trim() || 'Belum Ditentukan';
+  const notulen = els.notulen.value.trim() || 'Belum Ditentukan';
+  const peserta = els.peserta.value.trim() || '(tidak diisi)';
+  const agenda = els.agenda.value.trim() || '(tidak diisi)';
+  const transkrip = els.transkrip.value.trim();
+
+  namaFile = 'MoM - ' + (els.nama.value.trim() || 'Meeting') + (els.tanggalInput.value ? ' - ' + els.tanggalInput.value : '');
+
+  return SOP + `
+
+---
+
+# DATA MEETING
+
+Nama Meeting: ${nama}
+Hari/Tanggal: ${tanggal}
+Waktu: ${waktu}
+Lokasi/Media: ${lokasi}
+Pemimpin Meeting: ${pemimpin}
+Notulen: ${notulen}
+Peserta: ${peserta}
+Agenda: ${agenda}
+
+Transkrip/Catatan Meeting:
+"""
+${transkrip}
+"""
+
+Susun Minutes of Meeting lengkap sesuai seluruh struktur (bagian 1 sampai 17 dan Final Management Summary) berdasarkan instruksi di atas. Jangan mengarang informasi yang tidak ada dalam transkrip atau data di atas.`;
+}
+
+function renderMarkdown(md) {
+  try {
+    els.docBody.innerHTML = marked.parse(md);
+  } catch (e) {
+    els.docBody.textContent = md;
+  }
+}
+
+async function generate() {
+  if (!sample) return;
+  if (!els.transkrip.value.trim()) {
+    setNotice('Isi transkrip atau catatan meeting terlebih dahulu.', 'warn');
+    els.transkrip.focus();
+    return;
+  }
+  setNotice('', null);
+
+  const prompt = buildPrompt();
+  lastMeta = {
+    nama: els.nama.value.trim() || 'Meeting',
+    tanggalDisplay: els.tanggalDisplay.textContent.trim(),
+    waktu: getWaktuText(),
+  };
+  rawMarkdown = '';
+  controller = new AbortController();
+
+  els.generateBtn.style.display = 'none';
+  els.stopBtn.style.display = 'inline-flex';
+  els.docToolbar.style.display = 'flex';
+  els.statusDot.className = 'dot live';
+  els.statusText.textContent = 'Menyusun MoM…';
+  els.docBody.innerHTML = '<div class="empty-state"><div class="glyph">MoM</div><p>Sedang menganalisis transkrip dan menyusun dokumen…</p></div>';
+
+  let started = false;
+
+  try {
+    const { text, truncated } = await sample(prompt, {
+      modelTier: settings.tierFull,
+      signal: controller.signal,
+      onText: ({ text }) => {
+        if (!started) { started = true; }
+        rawMarkdown = text;
+        renderMarkdown(text);
+      },
+    });
+    rawMarkdown = text;
+    renderMarkdown(text);
+    els.statusDot.className = 'dot done';
+    els.statusText.textContent = truncated ? 'Selesai (terpotong — dokumen mungkin belum lengkap)' : 'MoM selesai disusun';
+    saveCurrentToHistory(true);
+  } catch (e) {
+    if (e.text) {
+      rawMarkdown = e.text;
+      renderMarkdown(e.text);
+    }
+    els.statusDot.className = 'dot';
+    if (e.code === 'cancelled') {
+      els.statusText.textContent = 'Dihentikan';
+    } else {
+      els.statusText.textContent = 'Gagal menyusun MoM';
+      const copy = ERROR_COPY[e.code] || ERROR_COPY.upstream_error;
+      if (copy) setNotice(copy, 'error');
+    }
+  } finally {
+    els.generateBtn.style.display = 'inline-flex';
+    els.stopBtn.style.display = 'none';
+    controller = null;
+  }
+}
+
+els.generateBtn.addEventListener('click', generate);
+els.stopBtn.addEventListener('click', () => { if (controller) controller.abort(); });
+
+/* ---------- Analisa & Ringkas Cepat (panggilan AI terpisah, ringan) ---------- */
+const quickBtn = document.getElementById('quickBtn');
+const quickOutput = document.getElementById('quickOutput');
+let quickController = null;
+
+quickBtn.addEventListener('click', async () => {
+  if (!sample) { setNotice(ERROR_COPY.not_granted || 'Akses AI belum tersedia.', 'error'); return; }
+  const transkrip = els.transkrip.value.trim();
+  if (!transkrip) {
+    setNotice('Isi transkrip terlebih dahulu untuk dianalisa.', 'warn');
+    els.transkrip.focus();
+    return;
+  }
+  setNotice('', null);
+  quickOutput.style.display = 'block';
+  quickOutput.textContent = 'Menganalisis transkrip…';
+  quickBtn.disabled = true;
+  quickController = new AbortController();
+
+  const prompt = `Baca transkrip rapat berikut. Balas HANYA dalam format Markdown ringkas berisi tiga bagian, tanpa basa-basi pembuka atau penutup:
+
+**Ringkasan Singkat** — 3-5 poin bullet kondisi utama rapat.
+**Isu / Masalah Utama** — maksimal 3 poin bullet, hanya yang benar-benar disebutkan dalam transkrip.
+**Indikasi Risiko** — maksimal 2 poin bullet bila ada indikasi risiko; jika tidak ada, tulis "Tidak ada indikasi risiko signifikan dari transkrip ini."
+
+Jangan mengarang informasi yang tidak ada dalam transkrip.
+
+Transkrip:
+"""
+${transkrip}
+"""`;
+
+  try {
+    const { text } = await sample(prompt, {
+      modelTier: settings.tierQuick,
+      signal: quickController.signal,
+      onText: ({ text }) => { quickOutput.innerHTML = marked.parse(text); },
+    });
+    quickOutput.innerHTML = marked.parse(text);
+  } catch (e) {
+    if (e.text) {
+      quickOutput.innerHTML = marked.parse(e.text);
+    } else if (e.code !== 'cancelled') {
+      quickOutput.textContent = ERROR_COPY[e.code] || ERROR_COPY.upstream_error;
+    }
+  } finally {
+    quickBtn.disabled = false;
+    quickController = null;
+  }
+});
+
+els.copyBtn.addEventListener('click', async () => {
+  if (!rawMarkdown) return;
+  try {
+    await navigator.clipboard.writeText(rawMarkdown);
+    showToast('Markdown disalin ke clipboard');
+  } catch (e) {
+    showToast('Gagal menyalin — pilih teks secara manual');
+  }
+});
+
+els.downloadBtn.addEventListener('click', async () => {
+  if (!rawMarkdown) return;
+  if (!downloads) { showToast('Unduh file tidak tersedia di tampilan ini'); return; }
+  const filename = (namaFile.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) || 'MoM') + '.md';
+  try {
+    await downloads.save({ filename, data: rawMarkdown });
+    showToast('File diunduh');
+  } catch (e) {
+    if (e.code !== 'declined') showToast('Gagal mengunduh file');
+  }
+});
+
+els.printBtn.addEventListener('click', () => window.print());
+
+/* ---------- Bagikan PDF / Email / WhatsApp ---------- */
+async function generateMomPdfBlob() {
+  if (!window.html2pdf) throw new Error('pustaka pembuat PDF belum siap, coba lagi sesaat lagi');
+  const wrapper = document.createElement('div');
+  wrapper.style.position = 'fixed';
+  wrapper.style.left = '-9999px';
+  wrapper.style.top = '0';
+  wrapper.style.width = '780px';
+  wrapper.style.background = '#ffffff';
+  wrapper.style.color = '#1E2A24';
+  wrapper.style.padding = '24px';
+  wrapper.style.fontFamily = "'IBM Plex Sans', Arial, sans-serif";
+  wrapper.innerHTML = els.docBody.innerHTML;
+  document.body.appendChild(wrapper);
+  try {
+    const opts = {
+      margin: 28,
+      filename: (namaFile || 'MoM') + '.pdf',
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+      jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+    };
+    const blob = await html2pdf().set(opts).from(wrapper).outputPdf('blob');
+    return blob;
+  } finally {
+    wrapper.remove();
+  }
+}
+
+async function sharePdf() {
+  if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk dikirim'); return; }
+  const shareBtn = document.getElementById('sharePdfBtn');
+  const originalLabel = shareBtn.textContent;
+  shareBtn.disabled = true;
+  shareBtn.textContent = 'Menyiapkan PDF…';
+
+  let blob;
+  try {
+    blob = await generateMomPdfBlob();
+  } catch (e) {
+    showToast('Gagal membuat PDF: ' + (e.message || 'kesalahan tidak diketahui'));
+    shareBtn.disabled = false;
+    shareBtn.textContent = originalLabel;
+    return;
+  }
+
+  const filename = (namaFile.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) || 'MoM') + '.pdf';
+  const file = new File([blob], filename, { type: 'application/pdf' });
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: filename,
+        text: 'Minutes of Meeting — ' + (els.nama.value.trim() || 'Rapat'),
+      });
+      shareBtn.disabled = false;
+      shareBtn.textContent = originalLabel;
+      return;
+    } catch (e) {
+      shareBtn.disabled = false;
+      shareBtn.textContent = originalLabel;
+      if (e.name === 'AbortError') return;
+      /* jatuh ke fallback unduh di bawah */
+    }
+  }
+
+  if (downloads) {
+    try {
+      await downloads.save({ filename, data: blob });
+      showToast('PDF diunduh — lampirkan manual di WhatsApp/Email');
+    } catch (e) {
+      if (e.code !== 'declined') showToast('Gagal menyiapkan PDF');
+    }
+  } else {
+    showToast('Berbagi/unduh PDF tidak didukung di tampilan ini');
+  }
+  shareBtn.disabled = false;
+  shareBtn.textContent = originalLabel;
+}
+
+document.getElementById('sharePdfBtn').addEventListener('click', sharePdf);
+
+document.getElementById('emailBtn').addEventListener('click', () => {
+  if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk dikirim'); return; }
+  const subject = encodeURIComponent('Minutes of Meeting — ' + (els.nama.value.trim() || 'Rapat'));
+  const body = encodeURIComponent(
+    'Halo,\n\nBerikut Minutes of Meeting terlampir.\n\n' +
+    '(Catatan: tautan ini hanya membuka draf email — silakan lampirkan file PDF secara manual, ' +
+    'unduh terlebih dahulu lewat tombol "Bagikan PDF" atau "Unduh .md" bila belum otomatis terlampir.)'
+  );
+  window.location.href = 'mailto:?subject=' + subject + '&body=' + body;
+});
+
+document.getElementById('whatsappBtn').addEventListener('click', () => {
+  if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk dikirim'); return; }
+  const text = encodeURIComponent(
+    'Minutes of Meeting — ' + (els.nama.value.trim() || 'Rapat') + '\n\n' +
+    '(PDF menyusul dilampirkan manual dari file hasil tombol "Bagikan PDF".)'
+  );
+  window.open('https://wa.me/?text=' + text, '_blank');
+});
+
+/* ---------- Riwayat MoM (db capability, private per pengguna) ---------- */
+function momsRef() {
+  if (!db || !uid) return null;
+  return db.collection('data/users/' + uid);
+}
+
+async function saveCurrentToHistory(silent) {
+  const ref = momsRef();
+  if (!ref) {
+    if (!silent) showToast('Riwayat tidak tersedia — belum ada identitas pengguna di tampilan ini');
+    return;
+  }
+  if (!rawMarkdown.trim()) {
+    if (!silent) showToast('Belum ada MoM untuk disimpan');
+    return;
+  }
+  const meta = lastMeta || { nama: els.nama.value.trim() || 'Meeting', tanggalDisplay: els.tanggalDisplay.textContent, waktu: getWaktuText() };
+  try {
+    await ref.add({
+      nama: meta.nama,
+      tanggal: meta.tanggalDisplay,
+      waktu: meta.waktu,
+      markdown: rawMarkdown,
+      createdAt: new Date().toISOString(),
+    });
+    if (!silent) showToast('Tersimpan ke riwayat');
+  } catch (e) {
+    if (!silent) showToast('Gagal menyimpan ke riwayat');
+  }
+}
+
+document.getElementById('saveHistoryBtn').addEventListener('click', () => saveCurrentToHistory(false));
+
+const historyEls = {
+  btn: document.getElementById('historyBtn'),
+  overlay: document.getElementById('historyOverlay'),
+  close: document.getElementById('historyClose'),
+  list: document.getElementById('historyList'),
+  statusNote: document.getElementById('historyStatusNote'),
+};
+
+function fmtWhen(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) { return ''; }
+}
+
+async function openHistory() {
+  historyEls.overlay.classList.add('show');
+  const ref = momsRef();
+  if (!ref) {
+    historyEls.statusNote.textContent = 'Riwayat memerlukan identitas pengguna yang tidak tersedia pada tampilan ini.';
+    historyEls.list.innerHTML = '';
+    return;
+  }
+  historyEls.statusNote.textContent = 'Riwayat ini bersifat pribadi — hanya Anda yang dapat melihatnya.';
+  historyEls.list.innerHTML = '<div class="history-empty">Memuat riwayat…</div>';
+  try {
+    const snap = await ref.orderBy('createdAt', 'desc').limit(50).get();
+    if (snap.empty) {
+      historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan. Buat MoM lalu tekan "Simpan ke Riwayat".</div>';
+      return;
+    }
+    historyEls.list.innerHTML = '';
+    snap.docs.forEach((docSnap) => {
+      const d = docSnap.data();
+      const item = document.createElement('div');
+      item.className = 'history-item';
+      item.innerHTML = `
+        <p class="history-item-title"></p>
+        <p class="history-item-meta"></p>
+        <div class="history-item-actions">
+          <button class="btn btn-ghost btn-sm" data-action="open">Buka</button>
+          <button class="btn btn-ghost btn-sm" data-action="delete">Hapus</button>
+        </div>`;
+      item.querySelector('.history-item-title').textContent = d.nama || '(Tanpa nama)';
+      item.querySelector('.history-item-meta').textContent = [d.tanggal, d.waktu, fmtWhen(d.createdAt)].filter(Boolean).join(' · ');
+      item.querySelector('[data-action="open"]').addEventListener('click', () => {
+        rawMarkdown = d.markdown || '';
+        renderMarkdown(rawMarkdown);
+        els.docToolbar.style.display = 'flex';
+        els.statusDot.className = 'dot done';
+        els.statusText.textContent = 'Dibuka dari riwayat';
+        namaFile = 'MoM - ' + (d.nama || 'Meeting');
+        closeHistory();
+      });
+      item.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+        item.style.opacity = '0.5';
+        try {
+          await ref.doc(docSnap.id).delete();
+          item.remove();
+          if (!historyEls.list.querySelector('.history-item')) {
+            historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan.</div>';
+          }
+        } catch (e) {
+          item.style.opacity = '1';
+          showToast('Gagal menghapus');
+        }
+      });
+      historyEls.list.appendChild(item);
+    });
+  } catch (e) {
+    historyEls.list.innerHTML = '<div class="history-empty">Gagal memuat riwayat.</div>';
+  }
+}
+
+function closeHistory() { historyEls.overlay.classList.remove('show'); }
+
+/* ---------- Meeting Baru (reset form) ---------- */
+function resetForm() {
+  // Data rapat
+  els.nama.value = '';
+  els.tanggalInput.value = '';
+  els.tanggalDisplay.textContent = 'Pilih tanggal rapat';
+  els.lokasi.value = '';
+  els.pemimpin.value = '';
+  els.notulen.value = '';
+  els.peserta.value = '';
+  els.agenda.value = '';
+  els.transkrip.value = '';
+  els.charcount.textContent = '0 karakter';
+  setNotice('', null);
+
+  // Waktu / timer rapat
+  els.waktuMulai.value = '';
+  els.waktuSelesai.value = '';
+  els.waktuDurasi.value = '';
+  clearInterval(meetingTimerInterval);
+  meetingStart = null;
+  timerEls.live.textContent = '';
+  timerEls.stopBtn.style.display = 'none';
+  timerEls.startBtn.style.display = 'inline-flex';
+
+  // Rekam suara
+  if (recognizing) stopRecording();
+  recFinal = '';
+  recEls.live.textContent = '';
+  recEls.actions.style.display = 'none';
+  recEls.timer.textContent = '00:00';
+  recEls.notice.textContent = '';
+  if (recEls.audioPlayer.src) { URL.revokeObjectURL(recEls.audioPlayer.src); }
+  recEls.audioPlayer.pause();
+  recEls.audioPlayer.removeAttribute('src');
+  recEls.audioPlayer.load();
+  recEls.audioPlayer.style.display = 'none';
+  recEls.audioFileActions.style.display = 'none';
+  recEls.audioFile.value = '';
+
+  // Impor dokumen
+  pendingDocFiles = [];
+  renderPendingList();
+  docImportList.innerHTML = '';
+
+  // Analisa cepat
+  quickOutput.style.display = 'none';
+  quickOutput.innerHTML = '';
+
+  // Dokumen MoM
+  if (controller) controller.abort();
+  rawMarkdown = '';
+  namaFile = 'MoM';
+  lastMeta = null;
+  els.docToolbar.style.display = 'none';
+  els.docBody.innerHTML = '<div class="empty-state"><div class="glyph">MoM</div><p>Dokumen Minutes of Meeting akan tersusun di sini setelah Anda mengisi data rapat dan menekan "Buat MoM".</p></div>';
+
+  els.nama.focus();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  showToast('Meeting baru dimulai — form dikosongkan');
+}
+
+document.getElementById('newMeetingBtn').addEventListener('click', () => {
+  const adaKerjaBelumTersimpan = rawMarkdown.trim() || els.transkrip.value.trim();
+  if (adaKerjaBelumTersimpan) {
+    const ok = window.confirm('Mulai meeting baru? Data rapat saat ini (termasuk MoM yang belum disimpan ke riwayat) akan dikosongkan.');
+    if (!ok) return;
+  }
+  resetForm();
+});
+
+historyEls.btn.addEventListener('click', openHistory);
+historyEls.close.addEventListener('click', closeHistory);
+historyEls.overlay.addEventListener('click', (e) => { if (e.target === historyEls.overlay) closeHistory(); });
+
+/* ---------- Rekam & Transkrip Otomatis (Web Speech API) ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let recognizing = false;
+let autoRestart = false;
+let recFinal = '';
+let recTimerInterval = null;
+let recStartTime = null;
+
+const recEls = {
+  btn: document.getElementById('recBtn'),
+  timer: document.getElementById('recTimer'),
+  live: document.getElementById('recLive'),
+  actions: document.getElementById('recActions'),
+  appendBtn: document.getElementById('recAppendBtn'),
+  discardBtn: document.getElementById('recDiscardBtn'),
+  audioFile: document.getElementById('audioFile'),
+  audioPlayer: document.getElementById('audioPlayer'),
+  audioFileActions: document.getElementById('audioFileActions'),
+  playRecBtn: document.getElementById('playRecBtn'),
+  removeAudioFileBtn: document.getElementById('removeAudioFileBtn'),
+  notice: document.getElementById('recNotice'),
+};
+
+function formatTimer(sec) {
+  const m = Math.floor(sec / 60).toString().padStart(2, '0');
+  const s = (sec % 60).toString().padStart(2, '0');
+  return m + ':' + s;
+}
+
+if (!SR) {
+  recEls.notice.textContent = 'Rekam suara otomatis memerlukan browser Chrome atau Edge terbaru. Anda tetap bisa mengetik atau menempelkan transkrip secara manual di atas.';
+  recEls.btn.disabled = true;
+} else {
+  recognition = new SR();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.lang = settings.recLang;
+
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) { recFinal += t + ' '; }
+      else { interim += t; }
+    }
+    recEls.live.textContent = (recFinal + interim).trim() || 'Mendengarkan…';
+  };
+
+  recognition.onerror = (event) => {
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      recEls.notice.textContent = 'Izin mikrofon ditolak. Aktifkan izin mikrofon pada browser untuk merekam.';
+      stopRecording();
+    } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+      recEls.notice.textContent = 'Terjadi gangguan pada perekaman (' + event.error + ').';
+    }
+  };
+
+  recognition.onend = () => {
+    if (autoRestart && recognizing) {
+      try { recognition.start(); } catch (e) {}
+    }
+  };
+}
+
+function startRecording() {
+  if (!recognition || recognizing) return;
+  recFinal = '';
+  recEls.live.textContent = 'Mendengarkan…';
+  recEls.notice.textContent = SR ? '' : recEls.notice.textContent;
+  recEls.actions.style.display = 'none';
+  recognition.lang = settings.recLang;
+  autoRestart = true;
+  recognizing = true;
+  try { recognition.start(); } catch (e) {}
+  recEls.btn.classList.add('active');
+  recEls.btn.innerHTML = '<span class="rec-dot"></span> Hentikan';
+  recStartTime = Date.now();
+  clearInterval(recTimerInterval);
+  recTimerInterval = setInterval(() => {
+    recEls.timer.textContent = formatTimer(Math.floor((Date.now() - recStartTime) / 1000));
+  }, 500);
+}
+
+function stopRecording() {
+  if (!recognition) return;
+  autoRestart = false;
+  recognizing = false;
+  try { recognition.stop(); } catch (e) {}
+  recEls.btn.classList.remove('active');
+  recEls.btn.innerHTML = '<span class="rec-dot"></span> Rekam';
+  clearInterval(recTimerInterval);
+  if (recFinal.trim()) { recEls.actions.style.display = 'flex'; }
+}
+
+/* ---------- Impor Dokumen Pendukung (Excel, Word, PDF, teks) ---------- */
+const docImportList = document.getElementById('docImportList');
+const docPendingList = document.getElementById('docPendingList');
+const docProcessBtn = document.getElementById('docProcessBtn');
+const docFileInputEl = document.getElementById('docFileInput');
+let pendingDocFiles = [];
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function renderPendingList() {
+  docPendingList.innerHTML = '';
+  pendingDocFiles.forEach((file, idx) => {
+    const row = document.createElement('div');
+    row.className = 'doc-pending-item';
+    row.innerHTML = `
+      <span class="fname"></span>
+      <span class="fsize"></span>
+      <button class="doc-remove-btn" type="button" title="Hapus, tidak akan diproses">✕</button>`;
+    row.querySelector('.fname').textContent = file.name;
+    row.querySelector('.fsize').textContent = formatBytes(file.size);
+    row.querySelector('.doc-remove-btn').addEventListener('click', () => {
+      pendingDocFiles.splice(idx, 1);
+      renderPendingList();
+    });
+    docPendingList.appendChild(row);
+  });
+  docProcessBtn.style.display = pendingDocFiles.length ? 'inline-flex' : 'none';
+}
+
+docFileInputEl.addEventListener('change', () => {
+  const newFiles = Array.from(docFileInputEl.files || []);
+  newFiles.forEach((f) => {
+    const dup = pendingDocFiles.some((pf) => pf.name === f.name && pf.size === f.size && pf.lastModified === f.lastModified);
+    if (!dup) pendingDocFiles.push(f);
+  });
+  docFileInputEl.value = '';
+  renderPendingList();
+});
+
+docProcessBtn.addEventListener('click', async () => {
+  const toProcess = pendingDocFiles;
+  pendingDocFiles = [];
+  renderPendingList();
+  for (const f of toProcess) {
+    await processImportedFile(f);
+  }
+});
+
+async function processImportedFile(file) {
+  const name = file.name;
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  const itemEl = document.createElement('div');
+  itemEl.className = 'doc-import-item';
+  itemEl.textContent = 'Memproses ' + name + '…';
+  docImportList.prepend(itemEl);
+
+  try {
+    let text = '';
+
+    if (ext === 'txt' || ext === 'csv') {
+      text = await file.text();
+
+    } else if (ext === 'xlsx' || ext === 'xls') {
+      if (!window.XLSX) throw new Error('pustaka pembaca Excel belum siap, coba lagi sesaat lagi');
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      text = wb.SheetNames.map((sheetName) => {
+        const sheet = wb.Sheets[sheetName];
+        return '## Sheet: ' + sheetName + '\n' + XLSX.utils.sheet_to_csv(sheet);
+      }).join('\n\n');
+
+    } else if (ext === 'docx') {
+      if (!window.mammoth) throw new Error('pustaka pembaca Word belum siap, coba lagi sesaat lagi');
+      const buf = await file.arrayBuffer();
+      const result = await mammoth.extractRawText({ arrayBuffer: buf });
+      text = result.value;
+
+    } else if (ext === 'pdf') {
+      if (!window.pdfjsLib) throw new Error('pustaka pembaca PDF belum siap, coba lagi sesaat lagi');
+      if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      const pageTexts = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        pageTexts.push(content.items.map((it) => it.str).join(' '));
+      }
+      text = pageTexts.join('\n\n');
+
+    } else if (ext === 'doc') {
+      throw new Error('format .doc lama tidak didukung — simpan ulang sebagai .docx lalu unggah kembali');
+    } else {
+      throw new Error('format file ini tidak didukung');
+    }
+
+    text = (text || '').trim();
+    if (!text) throw new Error('tidak ada teks yang bisa diekstrak dari file ini (mungkin hasil scan gambar)');
+
+    const existing = els.transkrip.value.trim();
+    const block = `--- Lampiran: ${name} ---\n${text}`;
+    els.transkrip.value = existing ? existing + '\n\n' + block : block;
+    els.transkrip.dispatchEvent(new Event('input'));
+
+    itemEl.textContent = '✓ ' + name + ' ditambahkan ke Transkrip (' + text.length.toLocaleString('id-ID') + ' karakter)';
+    itemEl.classList.add('ok');
+  } catch (e) {
+    itemEl.textContent = '✗ ' + name + ' gagal diproses — ' + (e.message || 'kesalahan tidak diketahui');
+    itemEl.classList.add('error');
+  }
+}
+
+if (recognition) {
+  recEls.btn.addEventListener('click', () => { recognizing ? stopRecording() : startRecording(); });
+
+  recEls.appendBtn.addEventListener('click', () => {
+    const addition = recFinal.trim();
+    if (!addition) return;
+    const existing = els.transkrip.value.trim();
+    els.transkrip.value = existing ? existing + '\n\n' + addition : addition;
+    els.charcount.textContent = els.transkrip.value.length.toLocaleString('id-ID') + ' karakter';
+    recEls.actions.style.display = 'none';
+    recEls.live.textContent = '';
+    recFinal = '';
+    recEls.timer.textContent = '00:00';
+    showToast('Transkrip ditambahkan');
+  });
+
+  recEls.discardBtn.addEventListener('click', () => {
+    recFinal = '';
+    recEls.live.textContent = '';
+    recEls.actions.style.display = 'none';
+    recEls.timer.textContent = '00:00';
+  });
+
+  recEls.audioFile.addEventListener('change', () => {
+    const file = recEls.audioFile.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    recEls.audioPlayer.src = url;
+    recEls.audioPlayer.style.display = 'block';
+    recEls.audioFileActions.style.display = 'flex';
+  });
+
+  recEls.removeAudioFileBtn.addEventListener('click', () => {
+    if (recEls.audioPlayer.src) { URL.revokeObjectURL(recEls.audioPlayer.src); }
+    recEls.audioPlayer.pause();
+    recEls.audioPlayer.removeAttribute('src');
+    recEls.audioPlayer.load();
+    recEls.audioPlayer.style.display = 'none';
+    recEls.audioFileActions.style.display = 'none';
+    recEls.audioFile.value = '';
+    showToast('File rekaman dihapus, tidak akan diproses');
+  });
+
+  recEls.playRecBtn.addEventListener('click', () => {
+    if (!recognizing) startRecording();
+    recEls.audioPlayer.currentTime = 0;
+    recEls.audioPlayer.play();
+    recEls.notice.textContent = 'Memutar rekaman sambil mendengarkan melalui mikrofon — pastikan volume speaker cukup keras agar tertangkap mikrofon.';
+    recEls.audioPlayer.onended = () => { stopRecording(); };
+  });
+}
+</script>
+
+</body>
+</html>
