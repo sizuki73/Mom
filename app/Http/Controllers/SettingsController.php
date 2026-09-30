@@ -27,15 +27,18 @@ class SettingsController extends Controller
     }
 
     /**
-     * Simpan pengaturan; api_key kosong/tidak dikirim = key lama dipertahankan.
+     * Simpan pengaturan; api_key kosong/tidak dikirim = key lama dipertahankan,
+     * field bernilai null = tidak diubah (kolom NOT NULL aman).
      */
     public function update(SettingsRequest $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
 
-        $data = $request->validated();
-        $key = $data['api_key'] ?? null;
-        unset($data['api_key']);
+        $validated = $request->validated();
+        $key = $validated['api_key'] ?? null;
+        unset($validated['api_key']);
+
+        $data = array_filter($validated, fn ($value) => $value !== null);
 
         if (isset($data['base_url'])) {
             $data['base_url'] = trim($data['base_url']);

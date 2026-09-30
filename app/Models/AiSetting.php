@@ -71,12 +71,13 @@ class AiSetting extends Model
 
     /**
      * Bentuk aman untuk ditampilkan: sk-…ABCD (4 karakter terakhir).
+     * Key pendek (≤4 karakter) tidak di-mask agar tidak membocorkan utuh.
      */
     public function maskedKey(): ?string
     {
         $key = $this->api_key;
 
-        if ($key === null || $key === '') {
+        if ($key === null || strlen($key) < 5) {
             return null;
         }
 
