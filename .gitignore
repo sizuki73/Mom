@@ -1,6 +1,7 @@
 # Laravel
 /vendor
 /node_modules
+.superpowers/
 /public/build
 /public/hot
 /public/storage
@@ -20,6 +21,18 @@ yarn-error.log
 /.vscode
 /.nova
 /.zed
+
+# Laravel skeleton (merged)
+*.log
+.DS_Store
+Thumbs.db
+.phpactor.json
+/.codex
+/.cursor/
+/.phpunit.cache
+/_ide_helper.php
+/public/fonts-manifest.dev.json
+/storage/pail
 
 # Uploads & generated files
 /storage/app/uploads/
