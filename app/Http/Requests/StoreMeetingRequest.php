@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Http\Requests;
+
+use App\Models\Meeting;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreMeetingRequest extends FormRequest
+{
+    /**
+     * IDOR guard: a meeting that is not visible to the requester aborts
+     * with 404 before any validation runs.
+     */
+    public function authorize(): bool
+    {
+        $meeting = $this->route('meeting');
+
+        abort_unless(
+            $meeting instanceof Meeting && $this->user() !== null && $meeting->isVisibleTo($this->user()),
+            404
+        );
+
+        return true;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'meeting_date' => ['sometimes', 'nullable', 'date'],
+            'location' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'leader' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'notetaker' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'participants' => ['sometimes', 'nullable', 'string'],
+            'agenda' => ['sometimes', 'nullable', 'string'],
+            'start_time' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'end_time' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'duration' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'transcript' => ['sometimes', 'nullable', 'string'],
+        ];
+    }
+}

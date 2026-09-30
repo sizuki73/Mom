@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\MomController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +16,14 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth');
+
+Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
+    Route::get('/', [MomController::class, 'index'])->name('index');
+    Route::get('/history', [MomController::class, 'history'])->name('history');
+    Route::get('/{meeting}', [MomController::class, 'show'])->name('show');
+    Route::post('/{meeting}/save', [MomController::class, 'save'])->name('save');
+    Route::delete('/{meeting}', [MomController::class, 'destroy'])->name('destroy');
+});
 
 Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
