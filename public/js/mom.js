@@ -1,14 +1,23 @@
 /**
- * mom.js — port statik 1:1 dari <script> mom-generator.html (bagian non-AI).
- * Bagian claude.use/sample diganti flag `backendReady` + komentar TODO-WIRING (Task 11).
+ * mom.js — port 1:1 dari <script> mom-generator.html, tersambung backend (Task 11).
+ * Aturan wiring: semua fetch membawa header X-CSRF-TOKEN dari meta csrf-token;
+ * error non-2xx → setNotice merah (422 → pesan dari response, 401 → redirect /login);
+ * proxy error (HTTP 200 + success:false) diperlakukan sebagai gagal (ruling T5).
  * Vendor: marked, xlsx, mammoth, pdf.js, html2pdf — public/js/vendor/.
  */
-// TODO-WIRING (Task 11): set true setelah probe backend AI berhasil (lihat init()).
-let backendReady = false;
+let backendReady = false;        // endpoint backend merespons (probe GET /settings)
+let hasValidConfig = false;      // base_url + api_key + chat_model + stt_model terisi (dari GET /settings)
+let currentMeetingId = null;     // meeting aktif/terakhir (hasil generate atau transkrip audio)
+let currentMeetingStatus = null; // status server terakhir yang diketahui
+let submittedTranscript = null;  // transkrip yang dikirim saat generate (patokan isi #transkrip)
 let controller = null;
 let rawMarkdown = "";
 let namaFile = "MoM";
-let lastMeta = null;
+
+const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+const POLL_MS = 1500;             // interval polling status (brief: 1500 ms)
+const QUEUE_WARN_MS = 5 * 60 * 1000; // queued > 5 menit → notice warn worker
+const POLL_MAX_MS = 10 * 60 * 1000;  // batas aman polling agar tidak berjalan tanpa henti
 
 const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -44,6 +53,8 @@ const els = {
   copyBtn: document.getElementById('copyBtn'),
   downloadBtn: document.getElementById('downloadBtn'),
   printBtn: document.getElementById('printBtn'),
+  downloadPdfBtn: document.getElementById('downloadPdfBtn'),
+  transcribeAudioBtn: document.getElementById('transcribeAudioBtn'),
   toast: document.getElementById('toast'),
 };
 
@@ -68,17 +79,6 @@ const timerEls = {
   stopBtn: document.getElementById('timerStopBtn'),
   live: document.getElementById('timerLive'),
 };
-
-function getWaktuText() {
-  const mulai = els.waktuMulai.value.trim();
-  const selesai = els.waktuSelesai.value.trim();
-  const durasi = els.waktuDurasi.value.trim();
-  if (!mulai && !selesai && !durasi) return '';
-  let out = mulai || '?';
-  out += selesai ? (' – ' + selesai + ' WIB') : ' WIB';
-  if (durasi) out += ' (' + durasi + ')';
-  return out;
-}
 
 timerEls.startBtn.addEventListener('click', () => {
   meetingStart = new Date();
@@ -130,20 +130,82 @@ function setNotice(html, kind) {
   els.noticeArea.innerHTML = html ? `<div class="notice notice-${kind}">${html}</div>` : '';
 }
 
-const ERROR_COPY = {
-  not_granted: 'Akses ke AI belum diizinkan untuk halaman ini. Izinkan penggunaan Claude saat diminta untuk melanjutkan.',
-  sampling_disabled: 'Fitur AI tidak tersedia untuk akun ini saat ini.',
-  not_declared: 'Fitur AI tidak dikonfigurasi pada halaman ini.',
-  capability_disabled: 'Fitur AI tidak dapat digunakan pada tampilan ini.',
-  capability_removed: 'Fitur AI tidak didukung pada versi aplikasi ini.',
-  rate_limited: 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.',
-  session_expired: 'Sesi Anda berakhir. Muat ulang halaman dan masuk kembali.',
-  refused: 'Permintaan tidak dapat diproses. Coba ubah atau ringkas transkrip.',
-  empty_completion: 'AI tidak menghasilkan output. Coba lagi dengan transkrip yang lebih ringkas.',
-  upstream_error: 'Terjadi gangguan sementara. Silakan coba lagi.',
-  prompt_too_large: 'Transkrip terlalu panjang untuk diproses sekaligus. Potong menjadi beberapa bagian.',
-  cancelled: null,
-};
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+/** Peta pesan error: 422 → pesan dari response (message/errors), lainnya → message/HTTP. */
+function messageFromPayload(status, data) {
+  if (status === 422) {
+    if (data && data.message) return data.message;
+    if (data && data.errors) {
+      const flat = Object.values(data.errors).flat().filter(Boolean);
+      if (flat.length) return flat.join(' ');
+    }
+    return 'Data tidak valid.';
+  }
+  if (data && data.message) return data.message;
+  return 'Terjadi kesalahan (HTTP ' + status + ').';
+}
+
+/**
+ * Fetch JSON ke backend: + X-CSRF-TOKEN, terima opsi {method, body, headers, signal, silent}.
+ * 401/redirect login → pindah ke /login; non-2xx → setNotice merah lalu lempar ApiError;
+ * HTTP 200 + success:false (proxy error, ruling T5) → perlakukan gagal serupa.
+ */
+async function apiFetch(url, options = {}) {
+  const init = Object.assign({}, options, {
+    headers: Object.assign(
+      { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN },
+      options.headers || {}
+    ),
+  });
+
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    const message = 'Tidak dapat terhubung ke server.';
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, 0);
+  }
+
+  if (res.status === 401 || (res.redirected && res.url.indexOf('/login') !== -1)) {
+    window.location.href = '/login';
+    throw new ApiError('Sesi Anda berakhir.', 401);
+  }
+
+  let data = null;
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.indexOf('application/json') !== -1) {
+    try { data = await res.json(); } catch (e) { data = null; }
+  }
+
+  if (!res.ok) {
+    const message = messageFromPayload(res.status, data);
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, res.status);
+  }
+
+  if (data && data.success === false) {
+    const message = data.message || 'Permintaan gagal.';
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, res.status);
+  }
+
+  return data;
+}
 
 /* ---------- Pengaturan (settings) ---------- */
 const settings = {
@@ -151,6 +213,8 @@ const settings = {
   tierQuick: 'quick',
   recLang: 'id-ID',
 };
+
+let serverSettings = null; // payload terakhir GET/POST /settings
 
 function loadSettings() {
   try {
@@ -177,42 +241,206 @@ const settingsEls = {
   connDot: document.getElementById('connDot'),
   connText: document.getElementById('connText'),
   connRecheck: document.getElementById('connRecheck'),
+  baseUrl: document.getElementById('baseUrlSetting'),
+  apiKey: document.getElementById('apiKeySetting'),
+  apiKeyHint: document.getElementById('apiKeyHint'),
+  chatModel: document.getElementById('chatModelSetting'),
+  chatModelManual: document.getElementById('chatModelManual'),
+  sttModel: document.getElementById('sttModelSetting'),
+  sttModelManual: document.getElementById('sttModelManual'),
 };
 
-const LANG_LABELS = { 'id-ID': 'Bahasa Indonesia', 'en-US': 'English (US)' };
-
-function openSettings() { settingsEls.overlay.classList.add('show'); refreshConnectionStatus(); }
 function closeSettings() { settingsEls.overlay.classList.remove('show'); }
+
+function nonEmpty(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/** Gerbang config AI di sisi klien mengikuti definisi backend (4 field terisi). */
+function computeHasValidConfig(data) {
+  return !!(data && nonEmpty(data.base_url) && data.has_key && nonEmpty(data.chat_model) && nonEmpty(data.stt_model));
+}
+
+/** Isi modal dari payload /settings; server = sumber kebenaran (modal menimpa localStorage). */
+function applyServerSettings(data) {
+  if (!data) return;
+  serverSettings = data;
+  settingsEls.baseUrl.value = data.base_url || '';
+  settingsEls.apiKey.value = '';
+  if (data.has_key) {
+    settingsEls.apiKeyHint.style.display = 'block';
+    settingsEls.apiKeyHint.textContent = 'API key tersimpan: ' + (data.api_key_masked || 'ya') + ' — biarkan kolom kosong untuk mempertahankannya.';
+  } else {
+    settingsEls.apiKeyHint.style.display = 'none';
+    settingsEls.apiKeyHint.textContent = '';
+  }
+  settings.tierFull = data.quality_tier_full || settings.tierFull;
+  settings.tierQuick = data.quality_tier_quick || settings.tierQuick;
+  settings.recLang = data.rec_lang || settings.recLang;
+  settingsEls.tierFull.value = settings.tierFull;
+  settingsEls.tierQuick.value = settings.tierQuick;
+  settingsEls.recLangSetting.value = settings.recLang;
+  saveSettings();
+  hasValidConfig = computeHasValidConfig(data);
+}
+
+/** Update gerbang generate + tampilan dot/koneksi sesuai backendReady & hasValidConfig. */
+function refreshConfigGates() {
+  const aiOk = backendReady && hasValidConfig;
+  els.generateBtn.disabled = !aiOk;
+
+  if (aiOk) {
+    if (els.noticeArea.textContent.indexOf('Fitur AI belum dikonfigurasi') !== -1) setNotice('', null);
+    settingsEls.connDot.className = 'dot pending';
+    settingsEls.connText.textContent = 'Konfigurasi AI tersimpan — tekan Periksa Ulang untuk menguji koneksi.';
+    return;
+  }
+
+  settingsEls.connDot.className = 'dot bad';
+  settingsEls.connText.textContent = backendReady
+    ? 'Belum dikonfigurasi — isi Base URL, API Key, serta model chat dan STT.'
+    : 'Tidak terhubung ke server — muat ulang halaman.';
+  setNotice(backendReady ? 'Fitur AI belum dikonfigurasi…' : 'Tidak dapat terhubung ke server.', 'warn');
+}
+
+function currentModelValue(selectEl, manualEl) {
+  return manualEl.style.display !== 'none' ? manualEl.value.trim() : selectEl.value;
+}
+
+/** Isi select model; fallback input manual bila daftar kosong/gagal/manual:true. */
+function populateModelControls(selectEl, manualEl, models, current, forceManual) {
+  if (forceManual || !models || !models.length) {
+    selectEl.style.display = 'none';
+    manualEl.style.display = 'block';
+    manualEl.value = current || '';
+    return;
+  }
+  const list = models.slice();
+  if (current && list.indexOf(current) === -1) list.unshift(current);
+  selectEl.innerHTML = '';
+  list.forEach((id) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = id;
+    selectEl.appendChild(option);
+  });
+  if (current) selectEl.value = current;
+  selectEl.style.display = '';
+  manualEl.style.display = 'none';
+}
+
+/** POST /settings — api_key kosong/tidak dikirim = key lama dipertahankan oleh backend. */
+async function persistSettings() {
+  const payload = {
+    base_url: settingsEls.baseUrl.value.trim() || null,
+    chat_model: currentModelValue(settingsEls.chatModel, settingsEls.chatModelManual) || null,
+    stt_model: currentModelValue(settingsEls.sttModel, settingsEls.sttModelManual) || null,
+    quality_tier_full: settingsEls.tierFull.value,
+    quality_tier_quick: settingsEls.tierQuick.value,
+    rec_lang: settingsEls.recLangSetting.value,
+  };
+  const key = settingsEls.apiKey.value.trim();
+  if (key) payload.api_key = key;
+
+  const json = await apiFetch('/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  applyServerSettings(json.data);
+  settingsEls.apiKey.value = '';
+  refreshConfigGates();
+  return json;
+}
+
+/** Saat modal dibuka: segarkan settings + ambil daftar model chat & STT. */
+async function loadModelOptions() {
+  const current = serverSettings || {};
+  const [chat, stt] = await Promise.all([
+    apiFetch('/settings/models', { silent: true }).then((v) => v, (e) => ({ error: e.message })),
+    apiFetch('/settings/models/stt', { silent: true }).then((v) => v, (e) => ({ error: e.message })),
+  ]);
+
+  if (chat && chat.data) {
+    populateModelControls(settingsEls.chatModel, settingsEls.chatModelManual, chat.data.models, current.chat_model, false);
+  } else {
+    populateModelControls(settingsEls.chatModel, settingsEls.chatModelManual, null, current.chat_model, true);
+    if (hasValidConfig) {
+      settingsEls.connDot.className = 'dot bad';
+      settingsEls.connText.textContent = (chat && chat.error) || 'Gagal memuat daftar model chat.';
+    }
+  }
+
+  const sttOk = !!(stt && stt.data);
+  populateModelControls(
+    settingsEls.sttModel,
+    settingsEls.sttModelManual,
+    sttOk ? stt.data.models : null,
+    current.stt_model,
+    sttOk ? !!stt.data.manual : true,
+  );
+}
+
+async function openSettings() {
+  settingsEls.overlay.classList.add('show');
+  settingsEls.connDot.className = 'dot pending';
+  settingsEls.connText.textContent = 'Memeriksa koneksi…';
+  try {
+    const json = await apiFetch('/settings', { silent: true });
+    applyServerSettings(json.data);
+    backendReady = true;
+  } catch (e) {
+    if (e.status === 401) return; // apiFetch sedang mengalihkan ke /login
+    backendReady = false;
+  }
+  refreshConfigGates();
+  await loadModelOptions();
+}
 
 settingsEls.btn.addEventListener('click', openSettings);
 settingsEls.close.addEventListener('click', closeSettings);
 settingsEls.done.addEventListener('click', closeSettings);
 settingsEls.overlay.addEventListener('click', (e) => { if (e.target === settingsEls.overlay) closeSettings(); });
 
-settingsEls.tierFull.addEventListener('change', () => { settings.tierFull = settingsEls.tierFull.value; saveSettings(); });
-settingsEls.tierQuick.addEventListener('change', () => { settings.tierQuick = settingsEls.tierQuick.value; saveSettings(); });
-settingsEls.recLangSetting.addEventListener('change', () => {
-  settings.recLang = settingsEls.recLangSetting.value;
-  saveSettings();
+settingsEls.tierFull.addEventListener('change', () => { settings.tierFull = settingsEls.tierFull.value; saveSettings(); persistSettings(); });
+settingsEls.tierQuick.addEventListener('change', () => { settings.tierQuick = settingsEls.tierQuick.value; saveSettings(); persistSettings(); });
+settingsEls.recLangSetting.addEventListener('change', () => { settings.recLang = settingsEls.recLangSetting.value; saveSettings(); persistSettings(); });
+settingsEls.baseUrl.addEventListener('change', () => persistSettings());
+settingsEls.chatModel.addEventListener('change', () => persistSettings());
+settingsEls.chatModelManual.addEventListener('change', () => persistSettings());
+settingsEls.sttModel.addEventListener('change', () => persistSettings());
+settingsEls.sttModelManual.addEventListener('change', () => persistSettings());
+settingsEls.apiKey.addEventListener('change', () => {
+  if (settingsEls.apiKey.value.trim()) persistSettings();
 });
 
-async function refreshConnectionStatus() {
-  settingsEls.connDot.className = 'dot pending';
-  settingsEls.connText.textContent = 'Memeriksa koneksi…';
-  // TODO-WIRING (Task 11): cek kesiapan backend AI di sini, contoh:
-  //   const res = await fetch('/mom/status'); backendReady = <hasil probe>;
-  if (backendReady) {
-    settingsEls.connDot.className = 'dot ok';
-    settingsEls.connText.textContent = 'Terhubung ke Claude';
-    els.generateBtn.disabled = false;
-    setNotice('', null);
-  } else {
+/** Periksa Ulang = simpan pengaturan lalu POST /settings/test → dot ok/bad + #connText. */
+settingsEls.connRecheck.addEventListener('click', async () => {
+  try {
+    await persistSettings();
+  } catch (e) {
+    if (e.status === 401) return;
     settingsEls.connDot.className = 'dot bad';
-    settingsEls.connText.textContent = 'Tidak terhubung — fitur AI tersembunyi/ditolak untuk tampilan ini';
-    els.generateBtn.disabled = true;
+    settingsEls.connText.textContent = e.message || 'Gagal menyimpan pengaturan.';
+    return;
   }
-}
-settingsEls.connRecheck.addEventListener('click', refreshConnectionStatus);
+
+  settingsEls.connDot.className = 'dot pending';
+  settingsEls.connText.textContent = 'Menguji koneksi…';
+
+  try {
+    const json = await apiFetch('/settings/test', { method: 'POST', silent: true });
+    const chatOk = !!(json.data && json.data.chat);
+    const sttOk = !!(json.data && json.data.stt);
+    settingsEls.connDot.className = 'dot ' + (chatOk && sttOk ? 'ok' : 'bad');
+    settingsEls.connText.textContent = (json.data && json.data.message) || (chatOk && sttOk ? 'Koneksi OK.' : 'Koneksi gagal.');
+  } catch (e) {
+    if (e.status === 401) return;
+    settingsEls.connDot.className = 'dot bad';
+    settingsEls.connText.textContent = e.message || 'Koneksi gagal.';
+  }
+});
 
 async function init() {
   loadSettings();
@@ -220,16 +448,21 @@ async function init() {
   settingsEls.tierQuick.value = settings.tierQuick;
   settingsEls.recLangSetting.value = settings.recLang;
 
-  // TODO-WIRING (Task 11): deteksi kesiapan backend AI (fetch probe) lalu set backendReady.
-  backendReady = false;
+  // Status awal sampai probe backend selesai: generate disabled + notice default.
+  els.generateBtn.disabled = true;
+  settingsEls.connDot.className = 'dot pending';
+  settingsEls.connText.textContent = 'Memeriksa koneksi…';
+  setNotice('Fitur AI belum dikonfigurasi…', 'warn');
 
-  settingsEls.connDot.className = backendReady ? 'dot ok' : 'dot bad';
-  settingsEls.connText.textContent = backendReady ? 'Terhubung ke Claude' : 'Tidak terhubung — fitur AI tersembunyi/ditolak untuk tampilan ini';
-
-  if (!backendReady) {
-    setNotice('Fitur AI belum dikonfigurasi…', 'warn');
-    els.generateBtn.disabled = true;
+  try {
+    const json = await apiFetch('/settings', { silent: true });
+    applyServerSettings(json.data);
+    backendReady = true;
+  } catch (e) {
+    if (e.status === 401) return; // apiFetch sedang mengalihkan ke /login
+    backendReady = false;
   }
+  refreshConfigGates();
 }
 init();
 
@@ -239,6 +472,40 @@ function renderMarkdown(md) {
   } catch (e) {
     els.docBody.textContent = md;
   }
+}
+
+const EMPTY_PLACEHOLDER = '<div class="empty-state"><div class="glyph">MoM</div><p>Dokumen Minutes of Meeting akan tersusun di sini setelah Anda mengisi data rapat dan menekan "Buat MoM".</p></div>';
+const GENERATING_PLACEHOLDER = '<div class="empty-state"><div class="glyph">MoM</div><p>Sedang menganalisis transkrip dan menyusun dokumen…</p></div>';
+const TRANSCRIBING_PLACEHOLDER = '<div class="empty-state"><div class="glyph">MoM</div><p>Mengunggah dan menranskripsi audio…</p></div>';
+
+/** UI saat pipeline berjalan: toolbar tampil, tombol Hentikan aktif, PDF dikunci. */
+function setRunUi(statusText, placeholderHtml) {
+  els.generateBtn.style.display = 'none';
+  els.stopBtn.style.display = 'inline-flex';
+  els.docToolbar.style.display = 'flex';
+  els.statusDot.className = 'dot live';
+  els.statusText.textContent = statusText;
+  els.downloadPdfBtn.disabled = true;
+  if (!rawMarkdown.trim()) els.docBody.innerHTML = placeholderHtml;
+}
+
+function buildMeetingFormData() {
+  const fd = new FormData();
+  const put = (key, value) => { if (value !== null && value !== undefined && value !== '') fd.append(key, value); };
+  put('title', els.nama.value.trim());
+  put('meeting_date', els.tanggalInput.value);
+  put('location', els.lokasi.value.trim());
+  put('leader', els.pemimpin.value.trim());
+  put('notetaker', els.notulen.value.trim());
+  put('participants', els.peserta.value);
+  put('agenda', els.agenda.value);
+  put('start_time', els.waktuMulai.value.trim());
+  put('end_time', els.waktuSelesai.value.trim());
+  put('duration', els.waktuDurasi.value.trim());
+  put('transcript', els.transkrip.value);
+  const audio = recEls.audioFile && recEls.audioFile.files && recEls.audioFile.files[0];
+  if (audio) fd.append('audio', audio);
+  return fd;
 }
 
 async function generate() {
@@ -251,53 +518,231 @@ async function generate() {
     els.transkrip.focus();
     return;
   }
+  if (pollRun) {
+    setNotice('Masih ada proses yang berjalan — tekan Hentikan atau tunggu sampai selesai.', 'warn');
+    return;
+  }
   setNotice('', null);
 
-  lastMeta = {
-    nama: els.nama.value.trim() || 'Meeting',
-    tanggalDisplay: els.tanggalDisplay.textContent.trim(),
-    waktu: getWaktuText(),
-  };
   rawMarkdown = '';
+  submittedTranscript = els.transkrip.value;
   controller = new AbortController();
+  setRunUi('Menyusun MoM…', GENERATING_PLACEHOLDER);
 
-  els.generateBtn.style.display = 'none';
-  els.stopBtn.style.display = 'inline-flex';
-  els.docToolbar.style.display = 'flex';
-  els.statusDot.className = 'dot live';
-  els.statusText.textContent = 'Menyusun MoM…';
-  els.docBody.innerHTML = '<div class="empty-state"><div class="glyph">MoM</div><p>Sedang menganalisis transkrip dan menyusun dokumen…</p></div>';
-
+  let meetingId = null;
   try {
-    // TODO-WIRING (Task 11): kirim data rapat + transkrip ke backend AI di sini
-    // (fetch POST /mom/generate — baca hasil stream/polling sesuai pipeline), lalu:
-    //   rawMarkdown = text;
-    //   renderMarkdown(text);
-    //   els.statusDot.className = 'dot done';
-    //   els.statusText.textContent = 'MoM selesai disusun';
-    //   saveCurrentToHistory(true);
-    throw new Error('TODO-WIRING: backend AI belum tersambung');
+    const data = await apiFetch('/mom/generate', {
+      method: 'POST',
+      body: buildMeetingFormData(),
+      signal: controller.signal,
+    });
+    meetingId = data && data.meeting_id;
   } catch (e) {
-    if (e.text) {
-      rawMarkdown = e.text;
-      renderMarkdown(e.text);
-    }
+    controller = null;
     els.statusDot.className = 'dot';
-    if (e.code === 'cancelled') {
-      els.statusText.textContent = 'Dihentikan';
-    } else {
-      els.statusText.textContent = 'Gagal menyusun MoM';
-      const copy = ERROR_COPY[e.code] || ERROR_COPY.upstream_error;
-      if (copy) setNotice(copy, 'error');
-    }
-  } finally {
+    els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal menyusun MoM';
     els.generateBtn.style.display = 'inline-flex';
     els.stopBtn.style.display = 'none';
-    controller = null;
+    return;
   }
+  controller = null;
+
+  if (!meetingId) {
+    els.statusDot.className = 'dot';
+    els.statusText.textContent = 'Gagal menyusun MoM';
+    els.generateBtn.style.display = 'inline-flex';
+    els.stopBtn.style.display = 'none';
+    setNotice(esc('Server tidak mengembalikan ID meeting.'), 'error');
+    return;
+  }
+
+  currentMeetingId = meetingId;
+  currentMeetingStatus = null;
+  startPolling(meetingId, 'generate', submittedTranscript);
 }
 els.generateBtn.addEventListener('click', generate);
-els.stopBtn.addEventListener('click', () => { if (controller) controller.abort(); });
+
+/* ---------- Polling status pipeline (GET /mom/{id}/status tiap 1500 ms) ---------- */
+let pollTimer = null;
+let pollRun = null;
+
+function startPolling(id, mode, sentTranscript) {
+  stopPolling();
+  pollRun = { id, mode, sentTranscript, startedAt: Date.now(), warnedWorker: false, failures: 0 };
+  pollTimer = setInterval(pollTick, POLL_MS);
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  pollRun = null;
+}
+
+/** Terminal: hentikan polling + kembalikan tombol ke keadaan siap. */
+function endRun(run, statusText, dotClass) {
+  if (pollRun !== run) return;
+  stopPolling();
+  els.statusDot.className = dotClass;
+  els.statusText.textContent = statusText;
+  els.generateBtn.style.display = 'inline-flex';
+  els.stopBtn.style.display = 'none';
+  controller = null;
+}
+
+function applyTranscript(text) {
+  if (!text || els.transkrip.value === text) return;
+  els.transkrip.value = text;
+  els.transkrip.dispatchEvent(new Event('input'));
+}
+
+/**
+ * Isi #transkrip dari status server: transkrip hasil STT hanya menimpa bila kolom
+ * masih kosong / belum diubah (atau saat status transcribing sesuai brief); mode
+ * transkrip file audio selalu memakai hasil server (aksi eksplisit pengguna).
+ */
+function shouldApplyTranscript(run, st) {
+  if (!st.transcript) return false;
+  if (run.mode === 'transcribe') return true;
+  const current = els.transkrip.value;
+  if (current === st.transcript) return false;
+  if (current.trim() === '') return true;
+  return st.status === 'transcribing' && current === run.sentTranscript;
+}
+
+function handlePollStatus(run, st) {
+  if (pollRun !== run) return;
+  currentMeetingStatus = st.status;
+
+  if (st.status === 'queued') {
+    els.statusDot.className = 'dot live';
+    els.statusText.textContent = st.progress_note || 'Menunggu antrean worker…';
+    if (!run.warnedWorker && Date.now() - run.startedAt > QUEUE_WARN_MS) {
+      run.warnedWorker = true;
+      setNotice('Antrean worker lebih dari 5 menit — jalankan <code>php artisan queue:work</code> agar proses segera berjalan.', 'warn');
+    }
+    return;
+  }
+
+  if (st.status === 'transcribing') {
+    els.statusDot.className = 'dot live';
+    els.statusText.textContent = st.progress_note || 'Men transkripsi audio…';
+    if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
+    return;
+  }
+
+  if (st.status === 'generating') {
+    els.statusDot.className = 'dot live';
+    els.statusText.textContent = st.progress_note || 'Menyusun MoM…';
+    if (st.markdown) { rawMarkdown = st.markdown; renderMarkdown(rawMarkdown); }
+    if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
+    return;
+  }
+
+  if (st.status === 'draft') {
+    if (run.mode !== 'transcribe') return;
+    if (st.transcript) {
+      applyTranscript(st.transcript);
+      endRun(run, 'Transkripsi selesai — periksa kolom Transkrip.', 'dot done');
+      showToast('Transkripsi selesai');
+      return;
+    }
+    // Upload selesai, menunggu worker menjalankan job STT (status masih draft).
+    els.statusDot.className = 'dot live';
+    els.statusText.textContent = st.progress_note || 'Menunggu antrean worker…';
+    if (!run.warnedWorker && Date.now() - run.startedAt > QUEUE_WARN_MS) {
+      run.warnedWorker = true;
+      setNotice('Antrean worker lebih dari 5 menit — jalankan <code>php artisan queue:work</code> agar proses segera berjalan.', 'warn');
+    }
+    return;
+  }
+
+  if (st.status === 'done') {
+    if (st.markdown) { rawMarkdown = st.markdown; renderMarkdown(rawMarkdown); }
+    if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
+    els.downloadPdfBtn.disabled = false;
+    endRun(run, 'MoM selesai disusun', 'dot done');
+    if (run.mode === 'generate') saveCurrentToHistory(true);
+    return;
+  }
+
+  if (st.status === 'failed') {
+    endRun(run, run.mode === 'transcribe' ? 'Gagal transkripsi' : 'Gagal menyusun MoM', 'dot');
+    setNotice(esc(st.error_message || 'Proses gagal dijalankan.'), 'error');
+  }
+}
+
+async function pollTick() {
+  const run = pollRun;
+  if (!run) return;
+
+  if (Date.now() - run.startedAt > POLL_MAX_MS) {
+    endRun(run, 'Waktu proses habis', 'dot');
+    setNotice('Proses berlangsung terlalu lama (&gt;10 menit). Periksa worker queue lalu coba lagi.', 'warn');
+    return;
+  }
+
+  let st;
+  try {
+    st = await apiFetch('/mom/' + run.id + '/status', { silent: true });
+  } catch (e) {
+    if (e.status === 401 || e.name === 'AbortError') return;
+    run.failures += 1;
+    if (run.failures >= 5) {
+      endRun(run, 'Gagal memperbarui status', 'dot');
+      setNotice(esc(e.message || 'Gagal memperbarui status proses.'), 'error');
+    }
+    return;
+  }
+
+  run.failures = 0;
+  handlePollStatus(run, st);
+}
+
+els.stopBtn.addEventListener('click', () => {
+  if (pollRun) {
+    endRun(pollRun, 'Dihentikan', 'dot');
+    return;
+  }
+  if (controller) controller.abort();
+});
+
+/* ---------- Transkrip File Audio (POST /mom/transcribe, polling sampai draft) ---------- */
+els.transcribeAudioBtn.addEventListener('click', async () => {
+  if (!backendReady) {
+    setNotice('Fitur AI belum dikonfigurasi…', 'warn');
+    return;
+  }
+  const file = recEls.audioFile && recEls.audioFile.files && recEls.audioFile.files[0];
+  if (!file) {
+    setNotice('Pilih file audio terlebih dahulu pada bagian "Punya file rekaman?".', 'warn');
+    return;
+  }
+  if (pollRun) {
+    setNotice('Masih ada proses yang berjalan — tekan Hentikan atau tunggu sampai selesai.', 'warn');
+    return;
+  }
+  setNotice('', null);
+
+  submittedTranscript = null;
+  controller = new AbortController();
+  setRunUi('Mengunggah audio…', TRANSCRIBING_PLACEHOLDER);
+
+  try {
+    const fd = new FormData();
+    fd.append('audio', file);
+    const data = await apiFetch('/mom/transcribe', { method: 'POST', body: fd, signal: controller.signal });
+    controller = null;
+    if (!data || !data.meeting_id) throw new ApiError('Server tidak mengembalikan ID meeting.', 0);
+    currentMeetingId = data.meeting_id;
+    currentMeetingStatus = null;
+    startPolling(data.meeting_id, 'transcribe', null);
+  } catch (e) {
+    controller = null;
+    els.statusDot.className = 'dot';
+    els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal transkripsi';
+    els.generateBtn.style.display = 'inline-flex';
+    els.stopBtn.style.display = 'none';
+  }
+});
 
 /* ---------- Analisa & Ringkas Cepat (panggilan AI terpisah, ringan) ---------- */
 const quickBtn = document.getElementById('quickBtn');
@@ -305,7 +750,6 @@ const quickOutput = document.getElementById('quickOutput');
 let quickController = null;
 
 quickBtn.addEventListener('click', async () => {
-  // TODO-WIRING (Task 11): panggil backend AI analisa cepat di sini (fetch POST /mom/quick-summary).
   if (!backendReady) { setNotice('Fitur AI belum dikonfigurasi…', 'warn'); return; }
   const transkrip = els.transkrip.value.trim();
   if (!transkrip) {
@@ -319,14 +763,19 @@ quickBtn.addEventListener('click', async () => {
   quickBtn.disabled = true;
   quickController = new AbortController();
   try {
-    // TODO-WIRING (Task 11): hasil backend → rawMarkdown-ish:
-    //   quickOutput.innerHTML = marked.parse(text);
-    throw new Error('TODO-WIRING: backend AI belum tersambung');
+    const json = await apiFetch('/mom/quick-summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: transkrip }),
+      signal: quickController.signal,
+    });
+    quickOutput.innerHTML = marked.parse((json && json.markdown) || '');
   } catch (e) {
-    if (e.text) {
-      quickOutput.innerHTML = marked.parse(e.text);
-    } else if (e.code !== 'cancelled') {
-      quickOutput.textContent = ERROR_COPY[e.code] || ERROR_COPY.upstream_error;
+    if (e.name === 'AbortError') {
+      quickOutput.style.display = 'none';
+      quickOutput.innerHTML = '';
+    } else {
+      quickOutput.textContent = e.message || 'Terjadi kesalahan.';
     }
   } finally {
     quickBtn.disabled = false;
@@ -438,9 +887,15 @@ async function sharePdf() {
 }
 
 document.getElementById('sharePdfBtn').addEventListener('click', sharePdf);
-document.getElementById('downloadPdfBtn').addEventListener('click', async () => {
+els.downloadPdfBtn.addEventListener('click', async () => {
+  if (els.downloadPdfBtn.disabled) return;
+  const serverDone = currentMeetingId && currentMeetingStatus === 'done';
+  if (serverDone) {
+    window.location.href = '/mom/' + currentMeetingId + '/pdf';
+    return;
+  }
   if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk diunduh'); return; }
-  const btn = document.getElementById('downloadPdfBtn');
+  const btn = els.downloadPdfBtn;
   const originalLabel = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Menyiapkan PDF…';
@@ -452,7 +907,7 @@ document.getElementById('downloadPdfBtn').addEventListener('click', async () => 
   } catch (e) {
     showToast('Gagal membuat PDF: ' + (e.message || 'kesalahan tidak diketahui'));
   } finally {
-    btn.disabled = false;
+    btn.disabled = !serverDone;
     btn.textContent = originalLabel;
   }
 });
@@ -477,23 +932,40 @@ document.getElementById('whatsappBtn').addEventListener('click', () => {
   window.open('https://wa.me/?text=' + text, '_blank');
 });
 
-/* ---------- Riwayat MoM (private per pengguna; tersambung backend pada Task 11) ---------- */
+/* ---------- Riwayat MoM (private per pengguna; tersambung backend Task 11) ---------- */
 async function saveCurrentToHistory(silent) {
+  if (!currentMeetingId) {
+    if (!silent) showToast('Belum ada meeting aktif…');
+    return;
+  }
   if (!backendReady) {
     if (!silent) showToast('Riwayat belum tersambung ke backend');
     return;
   }
-  if (!rawMarkdown.trim()) {
-    if (!silent) showToast('Belum ada MoM untuk disimpan');
-    return;
-  }
-  const meta = lastMeta || { nama: els.nama.value.trim() || 'Meeting', tanggalDisplay: els.tanggalDisplay.textContent, waktu: getWaktuText() };
+  const payload = {
+    title: els.nama.value.trim() || null,
+    meeting_date: els.tanggalInput.value || null,
+    location: els.lokasi.value.trim() || null,
+    leader: els.pemimpin.value.trim() || null,
+    notetaker: els.notulen.value.trim() || null,
+    participants: els.peserta.value || null,
+    agenda: els.agenda.value || null,
+    start_time: els.waktuMulai.value.trim() || null,
+    end_time: els.waktuSelesai.value.trim() || null,
+    duration: els.waktuDurasi.value.trim() || null,
+    transcript: els.transkrip.value || null,
+  };
   try {
-    // TODO-WIRING (Task 11): kirim ke backend, contoh:
-    //   await fetch('/mom/save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }, body: JSON.stringify({ title: meta.nama, meeting_date: ..., markdown: rawMarkdown }) });
-    void meta;
+    await apiFetch('/mom/' + currentMeetingId + '/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      silent: true,
+    });
     if (!silent) showToast('Tersimpan ke riwayat');
   } catch (e) {
+    if (e.status === 401) return;
+    setNotice(esc(e.message || 'Gagal menyimpan ke riwayat.'), 'error');
     if (!silent) showToast('Gagal menyimpan ke riwayat');
   }
 }
@@ -515,6 +987,53 @@ function fmtWhen(iso) {
   } catch (e) { return ''; }
 }
 
+const HISTORY_STATUS_TEXT = {
+  draft: ['dot', 'Draf — belum di-generate'],
+  queued: ['dot live', 'Menunggu antrean worker…'],
+  transcribing: ['dot live', 'Transkripsi berjalan'],
+  generating: ['dot live', 'Menyusun MoM…'],
+  done: ['dot done', 'Selesai — siap diunduh'],
+  failed: ['dot', 'Gagal diproses'],
+};
+
+/** Isi form + dokumen dari detail meeting (GET /mom/{id}). */
+function openMeetingDetail(m) {
+  if (pollRun) endRun(pollRun, 'Dihentikan', 'dot');
+
+  els.nama.value = m.title || '';
+  els.tanggalInput.value = m.meeting_date || '';
+  els.tanggalInput.dispatchEvent(new Event('change'));
+  els.lokasi.value = m.location || '';
+  els.pemimpin.value = m.leader || '';
+  els.notulen.value = m.notetaker || '';
+  els.peserta.value = m.participants || '';
+  els.agenda.value = m.agenda || '';
+  els.waktuMulai.value = m.start_time || '';
+  els.waktuSelesai.value = m.end_time || '';
+  els.waktuDurasi.value = m.duration || '';
+  els.transkrip.value = m.transcript || '';
+  els.transkrip.dispatchEvent(new Event('input'));
+
+  currentMeetingId = m.id;
+  currentMeetingStatus = m.status;
+  submittedTranscript = null;
+  rawMarkdown = m.markdown || '';
+  if (rawMarkdown) {
+    renderMarkdown(rawMarkdown);
+  } else {
+    els.docBody.innerHTML = '<div class="empty-state"><div class="glyph">MoM</div><p>Meeting ini belum memiliki hasil MoM. Isi transkrip lalu tekan "Buat MoM".</p></div>';
+  }
+
+  els.docToolbar.style.display = 'flex';
+  els.downloadPdfBtn.disabled = !(m.status === 'done' && m.pdf_path);
+  const statusUi = HISTORY_STATUS_TEXT[m.status] || ['dot', m.status || ''];
+  els.statusDot.className = statusUi[0];
+  els.statusText.textContent = 'Dibuka dari riwayat — ' + statusUi[1].toLowerCase();
+  namaFile = 'MoM - ' + (m.title || 'Meeting');
+
+  if (m.status === 'failed' && m.error_message) setNotice(esc(m.error_message), 'error');
+}
+
 async function openHistory() {
   historyEls.overlay.classList.add('show');
   if (!backendReady) {
@@ -524,56 +1043,67 @@ async function openHistory() {
   }
   historyEls.statusNote.textContent = 'Riwayat ini bersifat pribadi — hanya Anda yang dapat melihatnya.';
   historyEls.list.innerHTML = '<div class="history-empty">Memuat riwayat…</div>';
+
+  let items = [];
   try {
-    // TODO-WIRING (Task 11): ambil daftar dari backend lalu petakan, contoh:
-    //   const res = await fetch('/mom/history'); const json = await res.json();
-    //   const items = json.data.items.map(m => ({ id: m.id, nama: m.title, tanggal: m.meeting_date, waktu: '', markdown: '', createdAt: m.created_at }));
-    const items = [];
-    if (!items.length) {
-      historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan. Buat MoM lalu tekan "Simpan ke Riwayat".</div>';
-      return;
-    }
-    historyEls.list.innerHTML = '';
-    items.forEach((d) => {
-      const item = document.createElement('div');
-      item.className = 'history-item';
-      item.innerHTML = `
-        <p class="history-item-title"></p>
-        <p class="history-item-meta"></p>
-        <div class="history-item-actions">
-          <button class="btn btn-ghost btn-sm" data-action="open">Buka</button>
-          <button class="btn btn-ghost btn-sm" data-action="delete">Hapus</button>
-        </div>`;
-      item.querySelector('.history-item-title').textContent = d.nama || '(Tanpa nama)';
-      item.querySelector('.history-item-meta').textContent = [d.tanggal, d.waktu, fmtWhen(d.createdAt)].filter(Boolean).join(' · ');
-      item.querySelector('[data-action="open"]').addEventListener('click', () => {
-        rawMarkdown = d.markdown || '';
-        renderMarkdown(rawMarkdown);
-        els.docToolbar.style.display = 'flex';
-        els.statusDot.className = 'dot done';
-        els.statusText.textContent = 'Dibuka dari riwayat';
-        namaFile = 'MoM - ' + (d.nama || 'Meeting');
-        closeHistory();
-      });
-      item.querySelector('[data-action="delete"]').addEventListener('click', async () => {
-        item.style.opacity = '0.5';
-        try {
-          // TODO-WIRING (Task 11): await fetch('/mom/' + d.id, { method: 'DELETE', headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content } });
-          await Promise.resolve();
-          item.remove();
-          if (!historyEls.list.querySelector('.history-item')) {
-            historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan.</div>';
-          }
-        } catch (e) {
-          item.style.opacity = '1';
-          showToast('Gagal menghapus');
-        }
-      });
-      historyEls.list.appendChild(item);
-    });
+    const json = await apiFetch('/mom/history', { silent: true });
+    items = ((json.data && json.data.items) || []).map((m) => ({
+      id: m.id,
+      nama: m.title,
+      tanggal: m.meeting_date,
+      waktu: '',
+      createdAt: m.created_at,
+      status: m.status,
+    }));
   } catch (e) {
-    historyEls.list.innerHTML = '<div class="history-empty">Gagal memuat riwayat.</div>';
+    historyEls.list.innerHTML = '<div class="history-empty">Gagal memuat riwayat — ' + esc(e.message || 'kesalahan tidak diketahui') + '.</div>';
+    return;
   }
+
+  if (!items.length) {
+    historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan. Buat MoM lalu tekan "Simpan ke Riwayat".</div>';
+    return;
+  }
+
+  historyEls.list.innerHTML = '';
+  items.forEach((d) => {
+    const item = document.createElement('div');
+    item.className = 'history-item';
+    item.innerHTML = `
+      <p class="history-item-title"></p>
+      <p class="history-item-meta"></p>
+      <div class="history-item-actions">
+        <button class="btn btn-ghost btn-sm" data-action="open">Buka</button>
+        <button class="btn btn-ghost btn-sm" data-action="delete">Hapus</button>
+      </div>`;
+    item.querySelector('.history-item-title').textContent = d.nama || '(Tanpa nama)';
+    item.querySelector('.history-item-meta').textContent = [d.tanggal, d.waktu, fmtWhen(d.createdAt), d.status].filter(Boolean).join(' · ');
+    item.querySelector('[data-action="open"]').addEventListener('click', async () => {
+      try {
+        const json = await apiFetch('/mom/' + d.id, { silent: true });
+        openMeetingDetail(json.data);
+        closeHistory();
+      } catch (e) {
+        showToast('Gagal membuka meeting');
+      }
+    });
+    item.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+      item.style.opacity = '0.5';
+      try {
+        await apiFetch('/mom/' + d.id, { method: 'DELETE', silent: true });
+        if (currentMeetingId === d.id) { currentMeetingId = null; currentMeetingStatus = null; }
+        item.remove();
+        if (!historyEls.list.querySelector('.history-item')) {
+          historyEls.list.innerHTML = '<div class="history-empty">Belum ada MoM tersimpan.</div>';
+        }
+      } catch (e) {
+        item.style.opacity = '1';
+        showToast('Gagal menghapus');
+        if (e.status !== 401) setNotice(esc(e.message || 'Gagal menghapus meeting.'), 'error');
+      }
+    });
+    historyEls.list.appendChild(item);
+  });
 }
 function closeHistory() { historyEls.overlay.classList.remove('show'); }
 
@@ -626,14 +1156,19 @@ function resetForm() {
   quickOutput.style.display = 'none';
   quickOutput.innerHTML = '';
 
-  // Dokumen MoM
+  // Dokumen MoM + state backend
   if (controller) controller.abort();
+  if (pollRun) endRun(pollRun, 'Dihentikan', 'dot');
   rawMarkdown = '';
   namaFile = 'MoM';
-  lastMeta = null;
+  currentMeetingId = null;
+  currentMeetingStatus = null;
+  submittedTranscript = null;
+  els.downloadPdfBtn.disabled = true;
   els.docToolbar.style.display = 'none';
-  els.docBody.innerHTML = '<div class="empty-state"><div class="glyph">MoM</div><p>Dokumen Minutes of Meeting akan tersusun di sini setelah Anda mengisi data rapat dan menekan "Buat MoM".</p></div>';
+  els.docBody.innerHTML = EMPTY_PLACEHOLDER;
 
+  if (els.generateBtn.disabled) setNotice('Fitur AI belum dikonfigurasi…', 'warn');
   els.nama.focus();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   showToast('Meeting baru dimulai — form dikosongkan');

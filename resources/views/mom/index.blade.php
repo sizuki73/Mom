@@ -92,6 +92,7 @@
           <button class="btn btn-ghost btn-sm" id="playRecBtn" type="button">Putar &amp; Rekam Otomatis</button>
           <button class="btn btn-ghost btn-sm" id="removeAudioFileBtn" type="button">🗑 Hapus File</button>
         </div>
+        <button class="btn btn-ghost btn-sm" id="transcribeAudioBtn" type="button" style="margin-top:8px;">Transkrip File Audio</button>
         <p class="hint" id="recNotice"></p>
         <p class="hint">Transkripsi suara diproses oleh mesin speech-to-text bawaan browser (bukan Claude) dan dapat melibatkan layanan pihak ketiga sesuai browser yang digunakan. Hindari merekam informasi yang sangat rahasia bila ini menjadi perhatian, dan selalu periksa ulang hasil transkrip sebelum diproses AI.</p>
       </div>
@@ -132,7 +133,7 @@
         <button class="btn btn-ghost" id="copyBtn">Salin Markdown</button>
         <button class="btn btn-ghost" id="downloadBtn">Unduh .md</button>
         <button class="btn btn-ghost" id="printBtn">Cetak / PDF</button>
-        <button class="btn btn-ghost" id="downloadPdfBtn">Unduh PDF</button>
+        <button class="btn btn-ghost" id="downloadPdfBtn" disabled>Unduh PDF</button>
         <button class="btn btn-ghost btn-share" id="sharePdfBtn">📤 Bagikan PDF</button>
         <button class="btn btn-ghost" id="emailBtn">✉️ Email</button>
         <button class="btn btn-ghost" id="whatsappBtn">💬 WhatsApp</button>

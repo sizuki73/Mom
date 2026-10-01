@@ -68,8 +68,31 @@
         <span id="connText">Memeriksa koneksi…</span>
         <button class="btn btn-ghost btn-sm" id="connRecheck" type="button" style="margin-left:auto;">Periksa Ulang</button>
       </div>
-      <p class="hint">Aplikasi ini tersambung langsung ke Claude melalui akun Anda yang sedang login — tidak perlu memasukkan API key. Setiap analisa memakai kuota penggunaan akun Anda sendiri.</p>
+      <p class="hint">Aplikasi ini tersambung ke 9Router (kompatibel OpenAI) memakai Base URL &amp; API Key milik Anda sendiri. Model chat dan speech-to-text dipilih pada pengaturan di bawah; API key disimpan terenkripsi per akun dan tidak pernah ditampilkan kembali utuh.</p>
       <p class="hint"><strong>Privasi:</strong> Riwayat MoM Anda bersifat pribadi untuk akun yang sedang login ini. Pengguna lain yang membuka aplikasi ini dengan akun berbeda tidak dapat melihat riwayat Anda, dan Anda tidak dapat melihat riwayat mereka — dijamin langsung oleh sistem, bukan hanya oleh aplikasi ini.</p>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="baseUrlSetting">Base URL 9Router</label>
+      <input type="text" id="baseUrlSetting" placeholder="http://localhost:20128/v1" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="apiKeySetting">API Key</label>
+      <input type="text" id="apiKeySetting" placeholder="tempel API key 9Router di sini" autocomplete="off" spellcheck="false">
+      <p class="hint" id="apiKeyHint" style="display:none;"></p>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="chatModelSetting">Model Chat</label>
+      <select id="chatModelSetting" class="rec-select settings-select"></select>
+      <input type="text" id="chatModelManual" placeholder="ID model chat, mis. gpt-4o-mini" autocomplete="off" style="display:none;">
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="sttModelSetting">Model Speech-to-Text</label>
+      <select id="sttModelSetting" class="rec-select settings-select"></select>
+      <input type="text" id="sttModelManual" placeholder="ID model STT, mis. whisper-1" autocomplete="off" style="display:none;">
     </div>
 
     <div class="settings-section">
