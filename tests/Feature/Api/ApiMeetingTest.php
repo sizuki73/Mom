@@ -1,0 +1,248 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Jobs\GenerateMeetingMinutes;
+use App\Jobs\TranscribeMeetingAudio;
+use App\Models\AiSetting;
+use App\Models\Meeting;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class ApiMeetingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_index_isolated_per_user_and_admin_all(): void
+    {
+        $userA = User::factory()->create();
+        $userB = User::factory()->create();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $mine = Meeting::factory()->count(2)->for($userA)->create();
+        Meeting::factory()->for($userB)->create();
+        Meeting::factory()->for($admin)->create();
+
+        Sanctum::actingAs($userA);
+
+        $this->getJson('/api/v1/meetings')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonStructure([
+                'success',
+                'message',
+                'data' => ['items' => [['id', 'title', 'meeting_date', 'status', 'created_at']]],
+            ]);
+
+        $ids = collect($this->getJson('/api/v1/meetings')->json('data.items'))->pluck('id');
+
+        $this->assertSame(
+            $mine->pluck('id')->sort()->values()->all(),
+            $ids->sort()->values()->all(),
+        );
+
+        $this->getJson('/api/v1/meetings?all=1')->assertNotFound();
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/v1/meetings')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items');
+
+        $this->getJson('/api/v1/meetings?all=1')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(4, 'data.items');
+    }
+
+    public function test_status_returns_404_for_foreign_meeting(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $meeting = Meeting::factory()->for($owner)->create([
+            'status' => 'done',
+            'progress_note' => 'Selesai',
+            'transcript' => 'Transkrip uji.',
+            'markdown' => '# MINUTES OF MEETING',
+        ]);
+
+        $originalTitle = $meeting->title;
+
+        $foreign = User::factory()->create();
+        Sanctum::actingAs($foreign);
+
+        $this->getJson("/api/v1/meetings/{$meeting->id}/status")->assertNotFound();
+        $this->putJson("/api/v1/meetings/{$meeting->id}", ['title' => 'Diambil Alih'])->assertNotFound();
+        $this->deleteJson("/api/v1/meetings/{$meeting->id}")->assertNotFound();
+        $this->postJson("/api/v1/meetings/{$meeting->id}/generate")->assertNotFound();
+        $this->postJson("/api/v1/meetings/{$meeting->id}/quick-summary", [])->assertNotFound();
+        $this->postJson("/api/v1/meetings/{$meeting->id}/transcribe")->assertNotFound();
+
+        $this->assertDatabaseHas('meetings', ['id' => $meeting->id, 'title' => $originalTitle]);
+
+        Sanctum::actingAs($owner);
+
+        $this->getJson("/api/v1/meetings/{$meeting->id}/status")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.status', 'done')
+            ->assertJsonPath('data.progress_note', 'Selesai')
+            ->assertJsonPath('data.transcript', 'Transkrip uji.')
+            ->assertJsonPath('data.markdown', '# MINUTES OF MEETING')
+            ->assertJsonStructure([
+                'success',
+                'message',
+                'data' => ['status', 'progress_note', 'markdown', 'transcript', 'error_message'],
+            ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/v1/meetings/{$meeting->id}/status")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'done');
+
+        $this->getJson('/api/v1/meetings/999999/status')->assertNotFound();
+    }
+
+    public function test_create_with_audio_then_generate_flow(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-test-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->post('/api/v1/meetings', [
+            'title' => 'Rapat Koordinasi Q3',
+            'meeting_date' => '2026-10-05',
+            'location' => 'Ruang Rapat 1',
+            'agenda' => 'Evaluasi kinerja',
+            'audio' => UploadedFile::fake()->create('rapat.mp3', 64),
+            'auto_transcribe' => 'true',
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonStructure(['success', 'data' => ['meeting_id'], 'message']);
+
+        $meeting = Meeting::findOrFail($response->json('data.meeting_id'));
+
+        $this->assertSame($user->id, $meeting->user_id);
+        $this->assertSame('Rapat Koordinasi Q3', $meeting->title);
+        $this->assertSame('2026-10-05', $meeting->meeting_date->toDateString());
+        $this->assertSame('draft', $meeting->status);
+        $this->assertNotNull($meeting->audio_path);
+        Storage::disk('local')->assertExists($meeting->audio_path);
+
+        Queue::assertPushed(
+            TranscribeMeetingAudio::class,
+            fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
+        );
+
+        $this->post("/api/v1/meetings/{$meeting->id}/generate", [], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.meeting_id', $meeting->id);
+
+        $this->assertSame('queued', $meeting->fresh()->status);
+
+        Queue::assertPushed(
+            GenerateMeetingMinutes::class,
+            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+        );
+        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+    }
+
+    public function test_pdf_endpoint_returns_pdf_content_type(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create();
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'title' => 'Rapat Q3',
+            'status' => 'done',
+            'markdown' => '# MINUTES OF MEETING'."\n".'Isi notulen rapat Q3.',
+        ]);
+
+        Storage::disk('local')->put("pdfs/mom-{$meeting->id}.pdf", '%PDF-1.4 fake');
+        $meeting->update(['pdf_path' => "pdfs/mom-{$meeting->id}.pdf"]);
+
+        Sanctum::actingAs($user);
+
+        $this->get("/api/v1/meetings/{$meeting->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf')
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.pdf"');
+
+        $this->get("/api/v1/meetings/{$meeting->id}/markdown")
+            ->assertOk()
+            ->assertHeader('content-type', 'text/markdown; charset=UTF-8')
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.md"')
+            ->assertSee('# MINUTES OF MEETING', false);
+
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->get("/api/v1/meetings/{$meeting->id}/pdf")->assertNotFound();
+        $this->get("/api/v1/meetings/{$meeting->id}/markdown")->assertNotFound();
+    }
+
+    public function test_meeting_detail_payload_excludes_secrets(): void
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'base_url' => 'http://rahasia.internal/v1',
+            'api_key' => 'sk-rahasia-9F8E7D6C',
+        ]);
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'title' => 'Rapat Rahasia',
+            'transcript' => 'Transkrip rapat internal.',
+            'markdown' => '# MINUTES OF MEETING',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $detail = $this->getJson("/api/v1/meetings/{$meeting->id}");
+
+        $detail->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $meeting->id)
+            ->assertJsonPath('data.title', 'Rapat Rahasia')
+            ->assertJsonPath('data.transcript', 'Transkrip rapat internal.');
+
+        $detailContent = $detail->getContent();
+
+        $this->assertStringNotContainsString('sk-rahasia-9F8E7D6C', $detailContent);
+        $this->assertStringNotContainsString('http://rahasia.internal/v1', $detailContent);
+        $this->assertStringNotContainsString('"api_key"', $detailContent);
+        $this->assertStringNotContainsString('"base_url"', $detailContent);
+
+        $settings = $this->getJson('/api/v1/settings');
+
+        $settings->assertOk()
+            ->assertJsonPath('data.has_key', true)
+            ->assertJsonPath('data.api_key_masked', 'sk-…7D6C')
+            ->assertJsonMissingPath('data.api_key');
+
+        $settingsContent = $settings->getContent();
+
+        $this->assertStringNotContainsString('sk-rahasia-9F8E7D6C', $settingsContent);
+        $this->assertStringNotContainsString('"api_key"', $settingsContent);
+    }
+}
