@@ -10,11 +10,16 @@ class StoreMeetingRequest extends FormRequest
 {
     /**
      * IDOR guard: a meeting that is not visible to the requester aborts
-     * with 404 before any validation runs.
+     * with 404 before any validation runs. Routes without a {meeting}
+     * parameter (e.g. POST /mom/generate) only require an authenticated user.
      */
     public function authorize(): bool
     {
         $meeting = $this->route('meeting');
+
+        if ($meeting === null) {
+            return $this->user() !== null;
+        }
 
         abort_unless(
             $meeting instanceof Meeting && $this->user() !== null && $meeting->isVisibleTo($this->user()),
@@ -41,6 +46,7 @@ class StoreMeetingRequest extends FormRequest
             'end_time' => ['sometimes', 'nullable', 'string', 'max:32'],
             'duration' => ['sometimes', 'nullable', 'string', 'max:64'],
             'transcript' => ['sometimes', 'nullable', 'string'],
+            'audio' => ['nullable', 'file', 'max:102400', 'mimes:mp3,wav,m4a,webm,ogg,flac'],
         ];
     }
 }

@@ -3,11 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreMeetingRequest;
+use App\Jobs\GenerateMeetingMinutes;
+use App\Jobs\TranscribeMeetingAudio;
+use App\Models\AiSetting;
 use App\Models\Meeting;
+use App\Services\NineRouterClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class MomController extends Controller
 {
@@ -57,9 +64,150 @@ class MomController extends Controller
     {
         abort_unless($meeting->isVisibleTo($request->user()), 404);
 
-        $meeting->update($request->validated());
+        $meeting->update(Arr::except($request->validated(), 'audio'));
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Buat meeting baru dari form (+audio opsional) dan jalankan pipeline MoM.
+     * Pre-flight konfigurasi AI gagal → 422 tanpa dispatch job.
+     */
+    public function generate(StoreMeetingRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! AiSetting::forUser($user)->hasValidConfig()) {
+            return response()->json(['message' => 'Pilih model di Pengaturan AI'], 422);
+        }
+
+        $data = $request->validated();
+        unset($data['audio']);
+
+        $meeting = new Meeting($data);
+        $meeting->user_id = $user->id;
+        $meeting->status = 'queued';
+
+        if ($request->hasFile('audio')) {
+            $meeting->audio_path = $request->file('audio')->store('uploads/meetings');
+        }
+
+        $meeting->save();
+
+        GenerateMeetingMinutes::dispatch($meeting->id);
+
+        return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
+     * Status pipeline untuk polling: {status, progress_note, markdown, transcript, error_message}.
+     */
+    public function status(Request $request, Meeting $meeting): JsonResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+
+        return response()->json([
+            'status' => $meeting->status,
+            'progress_note' => $meeting->progress_note,
+            'markdown' => $meeting->markdown,
+            'transcript' => $meeting->transcript,
+            'error_message' => $meeting->error_message,
+        ]);
+    }
+
+    /**
+     * Transkripsi audio saja: tanpa {meeting} membuat meeting draft baru,
+     * dengan {meeting} mengganti audio lama. Keduanya dispatch job STT.
+     */
+    public function transcribe(StoreMeetingRequest $request, ?Meeting $meeting = null): JsonResponse
+    {
+        if (! $request->hasFile('audio')) {
+            return response()->json(['message' => 'File audio wajib diunggah.'], 422);
+        }
+
+        $file = $request->file('audio');
+
+        if ($meeting === null) {
+            $meeting = new Meeting;
+            $meeting->user_id = $request->user()->id;
+            $meeting->audio_path = $file->store('uploads/meetings');
+            $meeting->save();
+        } else {
+            $oldAudioPath = $meeting->audio_path;
+            $meeting->audio_path = $file->store('uploads/meetings');
+            $meeting->save();
+
+            if ($oldAudioPath !== null && $oldAudioPath !== '') {
+                Storage::disk('local')->delete($oldAudioPath);
+            }
+        }
+
+        TranscribeMeetingAudio::dispatch($meeting->id);
+
+        return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
+     * Ringkas cepat transkrip (sinkron, tier quality_tier_quick) → {markdown}.
+     */
+    public function quickSummary(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'transcript' => ['required', 'string'],
+        ]);
+
+        $user = $request->user();
+        $setting = AiSetting::forUser($user);
+
+        if (! $setting->hasValidConfig()) {
+            return response()->json(['message' => 'Pilih model di Pengaturan AI'], 422);
+        }
+
+        $markdown = NineRouterClient::forUser($user)->chatStream(
+            [['role' => 'user', 'content' => $this->quickPrompt($data['transcript'])]],
+            (string) $setting->chat_model,
+            $setting->qualityOptions((string) $setting->quality_tier_quick),
+            static fn (): null => null,
+        );
+
+        return response()->json(['markdown' => $markdown]);
+    }
+
+    /**
+     * Unduh PDF MoM (404 bila meeting belum done / file belum ada).
+     */
+    public function pdf(Request $request, Meeting $meeting): BinaryFileResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+        abort_unless(
+            $meeting->status === 'done'
+                && $meeting->pdf_path !== null
+                && $meeting->pdf_path !== ''
+                && Storage::disk('local')->exists($meeting->pdf_path),
+            404,
+        );
+
+        return response()->file(Storage::disk('local')->path($meeting->pdf_path), [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$this->downloadName($meeting, 'pdf').'"',
+        ]);
+    }
+
+    /**
+     * Unduh markdown MoM sebagai berkas .md (404 bila meeting belum done).
+     */
+    public function markdown(Request $request, Meeting $meeting): Response
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+        abort_unless(
+            $meeting->status === 'done' && $meeting->markdown !== null && $meeting->markdown !== '',
+            404,
+        );
+
+        return response($meeting->markdown, 200, [
+            'Content-Type' => 'text/markdown; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$this->downloadName($meeting, 'md').'"',
+        ]);
     }
 
     /**
@@ -76,5 +224,27 @@ class MomController extends Controller
         $meeting->delete();
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Prompt ringkas cepat: tepat 3 bagian (Ringkasan, Keputusan, Tindak Lanjut).
+     */
+    private function quickPrompt(string $transcript): string
+    {
+        return 'Anda adalah asisten rapat. Ringkas transkrip berikut ke dalam format Markdown '
+            .'dengan tepat tiga bagian: "## Ringkasan", "## Keputusan Penting", dan "## Tindak Lanjut". '
+            .'Singkat, padat, profesional, tanpa basa-basi di luar ketiga bagian tersebut. '
+            .'Balas hanya dengan Markdown.'
+            ."\n\nTranskrip:\n\"\"\"\n{$transcript}\n\"\"\"";
+    }
+
+    /**
+     * Nama berkas unduhan: MoM-{title}.{ext} (karakter kontrol/kutip dibuang).
+     */
+    private function downloadName(Meeting $meeting, string $extension): string
+    {
+        $title = preg_replace('/[\x00-\x1F"]+/', '', (string) $meeting->title) ?? '';
+
+        return "MoM-{$title}.{$extension}";
     }
 }

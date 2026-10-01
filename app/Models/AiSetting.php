@@ -83,4 +83,19 @@ class AiSetting extends Model
 
         return 'sk-…'.substr($key, -4);
     }
+
+    /**
+     * Opsi chatStream (temperature + max_tokens) mengikuti tier kualitas:
+     * quick = 0.2/4000, default = 0.4/8000, complex = 0.5 tanpa max_tokens.
+     *
+     * @return array{temperature: float, max_tokens?: int}
+     */
+    public function qualityOptions(string $tier): array
+    {
+        return match ($tier) {
+            'quick' => ['temperature' => 0.2, 'max_tokens' => 4000],
+            'default' => ['temperature' => 0.4, 'max_tokens' => 8000],
+            default => ['temperature' => 0.5],
+        };
+    }
 }

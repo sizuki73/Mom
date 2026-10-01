@@ -21,6 +21,13 @@ Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth');
 Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
     Route::get('/', [MomController::class, 'index'])->name('index');
     Route::get('/history', [MomController::class, 'history'])->name('history');
+    Route::post('/generate', [MomController::class, 'generate'])->name('generate');
+    Route::post('/transcribe', [MomController::class, 'transcribe'])->name('transcribe');
+    Route::post('/quick-summary', [MomController::class, 'quickSummary'])->name('quick-summary');
+    Route::get('/{meeting}/status', [MomController::class, 'status'])->name('status');
+    Route::post('/{meeting}/transcribe', [MomController::class, 'transcribe'])->name('meeting.transcribe');
+    Route::get('/{meeting}/pdf', [MomController::class, 'pdf'])->name('pdf');
+    Route::get('/{meeting}/markdown', [MomController::class, 'markdown'])->name('markdown');
     Route::get('/{meeting}', [MomController::class, 'show'])->name('show');
     Route::post('/{meeting}/save', [MomController::class, 'save'])->name('save');
     Route::delete('/{meeting}', [MomController::class, 'destroy'])->name('destroy');

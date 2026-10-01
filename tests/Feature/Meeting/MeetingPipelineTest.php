@@ -1,0 +1,361 @@
+<?php
+
+namespace Tests\Feature\Meeting;
+
+use App\Jobs\GenerateMeetingMinutes;
+use App\Jobs\TranscribeMeetingAudio;
+use App\Models\AiSetting;
+use App\Models\Meeting;
+use App\Models\User;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request as PsrRequest;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class MeetingPipelineTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_generate_creates_meeting_and_dispatches_job(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+
+        $response = $this->actingAs($user)->post('/mom/generate', [
+            'title' => 'Rapat Koordinasi Q3',
+            'meeting_date' => '2026-10-05',
+            'location' => 'Ruang Rapat 1',
+            'agenda' => 'Evaluasi kinerja',
+            'audio' => UploadedFile::fake()->create('rapat.mp3', 64),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()->assertJsonStructure(['meeting_id']);
+
+        $meeting = Meeting::findOrFail($response->json('meeting_id'));
+
+        $this->assertSame('queued', $meeting->status);
+        $this->assertSame($user->id, $meeting->user_id);
+        $this->assertSame('Rapat Koordinasi Q3', $meeting->title);
+        $this->assertNotNull($meeting->audio_path);
+        Storage::disk('local')->assertExists($meeting->audio_path);
+
+        Queue::assertPushed(
+            GenerateMeetingMinutes::class,
+            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+        );
+    }
+
+    public function test_generate_rejects_when_ai_config_incomplete(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        AiSetting::forUser($user);
+
+        $response = $this->actingAs($user)->postJson('/mom/generate', [
+            'title' => 'Rapat Tanpa Model',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJson(['message' => 'Pilih model di Pengaturan AI']);
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('meetings', 0);
+    }
+
+    public function test_transcribe_rejects_oversized_audio(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+
+        $oversizedPath = tempnam(sys_get_temp_dir(), 'mom-oversized-');
+        $stream = fopen($oversizedPath, 'wb');
+        ftruncate($stream, 101 * 1024 * 1024);
+        fclose($stream);
+
+        try {
+            $oversized = new UploadedFile($oversizedPath, 'rapat.mp3', 'audio/mpeg', null, true);
+
+            $this->actingAs($user)
+                ->post('/mom/transcribe', ['audio' => $oversized], ['Accept' => 'application/json'])
+                ->assertStatus(422);
+        } finally {
+            @unlink($oversizedPath);
+        }
+
+        $exePath = tempnam(sys_get_temp_dir(), 'mom-exe-');
+        file_put_contents($exePath, "MZ\x90\x00 bukan audio");
+
+        try {
+            $exe = new UploadedFile($exePath, 'program.exe', 'application/octet-stream', null, true);
+
+            $this->actingAs($user)
+                ->post('/mom/transcribe', ['audio' => $exe], ['Accept' => 'application/json'])
+                ->assertStatus(422);
+        } finally {
+            @unlink($exePath);
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('meetings', 0);
+
+        Http::fake(['*/audio/transcriptions' => Http::response(['text' => 'Halo dunia'])]);
+
+        $response = $this->actingAs($user)->post('/mom/transcribe', [
+            'audio' => UploadedFile::fake()->create('rapat.wav', 32),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()->assertJsonStructure(['meeting_id']);
+
+        $meeting = Meeting::findOrFail($response->json('meeting_id'));
+
+        $this->assertSame('draft', $meeting->status);
+        $this->assertNotNull($meeting->audio_path);
+        Storage::disk('local')->assertExists($meeting->audio_path);
+
+        Queue::assertPushed(
+            TranscribeMeetingAudio::class,
+            fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
+        );
+
+        (new TranscribeMeetingAudio($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('draft', $meeting->status);
+        $this->assertSame('Halo dunia', $meeting->transcript);
+        $this->assertSame('Transkripsi selesai (10 karakter)', $meeting->progress_note);
+
+        $oldAudioPath = $meeting->audio_path;
+
+        $this->actingAs($user)->post("/mom/{$meeting->id}/transcribe", [
+            'audio' => UploadedFile::fake()->create('rapat-baru.mp3', 32),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJson(['meeting_id' => $meeting->id]);
+
+        $meeting->refresh();
+
+        $this->assertNotSame($oldAudioPath, $meeting->audio_path);
+        Storage::disk('local')->assertMissing($oldAudioPath);
+        Storage::disk('local')->assertExists($meeting->audio_path);
+        Queue::assertPushed(TranscribeMeetingAudio::class, 2);
+    }
+
+    public function test_pipeline_completes_and_builds_pdf(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->userWithAiConfig();
+
+        Storage::disk('local')->put('uploads/meetings/audio-pipeline.mp3', 'byte-audio');
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => null,
+            'markdown' => null,
+            'audio_path' => 'uploads/meetings/audio-pipeline.mp3',
+            'status' => 'queued',
+        ]);
+
+        $sse = 'data: {"choices":[{"delta":{"content":"# MINUTES OF MEETING\n\nIsi notulen hasil pipeline."}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake([
+            '*/audio/transcriptions' => Http::response(['text' => 'Transkrip hasil rapat uji.']),
+            '*/chat/completions' => Http::response($sse),
+        ]);
+
+        (new GenerateMeetingMinutes($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('done', $meeting->status);
+        $this->assertSame('Transkrip hasil rapat uji.', $meeting->transcript);
+        $this->assertStringContainsString('# MINUTES OF MEETING', (string) $meeting->markdown);
+        $this->assertSame('Selesai', $meeting->progress_note);
+        $this->assertNull($meeting->error_message);
+        $this->assertSame("pdfs/mom-{$meeting->id}.pdf", $meeting->pdf_path);
+        Storage::disk('local')->assertExists("pdfs/mom-{$meeting->id}.pdf");
+
+        Http::assertSentCount(2);
+        Http::assertSent(function (ClientRequest $request): bool {
+            return str_contains($request->url(), '/audio/transcriptions')
+                && str_contains($request->body(), 'whisper-1');
+        });
+        Http::assertSent(function (ClientRequest $request): bool {
+            $data = $request->data();
+
+            return str_contains($request->url(), '/chat/completions')
+                && $data['model'] === 'gpt-4o-mini'
+                && ($data['temperature'] ?? null) === 0.5
+                && ! array_key_exists('max_tokens', $data);
+        });
+
+        $this->actingAs($user)->get("/mom/{$meeting->id}/status")
+            ->assertOk()
+            ->assertJsonStructure(['status', 'progress_note', 'markdown', 'transcript', 'error_message'])
+            ->assertJsonPath('status', 'done')
+            ->assertJsonPath('progress_note', 'Selesai')
+            ->assertJsonPath('transcript', 'Transkrip hasil rapat uji.')
+            ->assertJsonPath('markdown', $meeting->markdown)
+            ->assertJsonPath('error_message', null);
+    }
+
+    public function test_job_marks_failed_with_friendly_message(): void
+    {
+        $user = $this->userWithAiConfig();
+
+        $mode = 'http-401';
+
+        Http::fake(function () use (&$mode) {
+            if ($mode === 'connect') {
+                throw new ConnectException(
+                    'Connection refused',
+                    new PsrRequest('POST', 'http://localhost:20128/v1/chat/completions'),
+                );
+            }
+
+            return Http::response('Unauthorized', 401);
+        });
+
+        $meetingA = Meeting::factory()->for($user)->create([
+            'transcript' => 'Transkrip sudah ada.',
+            'markdown' => null,
+            'status' => 'queued',
+        ]);
+
+        (new GenerateMeetingMinutes($meetingA->id))->handle();
+
+        $meetingA->refresh();
+
+        $this->assertSame('failed', $meetingA->status);
+        $this->assertStringContainsString(
+            'Permintaan ke 9Router gagal (HTTP 401)',
+            (string) $meetingA->error_message,
+        );
+
+        $meetingB = Meeting::factory()->for($user)->create([
+            'transcript' => 'Transkrip sudah ada.',
+            'markdown' => null,
+            'status' => 'queued',
+        ]);
+
+        $mode = 'connect';
+
+        $thrown = null;
+
+        try {
+            GenerateMeetingMinutes::dispatchSync($meetingB->id);
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+
+        $this->assertNotNull($thrown, 'Job seharusnya melempar exception setelah percobaan gagal.');
+
+        $meetingB->refresh();
+
+        $this->assertSame('failed', $meetingB->status);
+        $this->assertStringContainsString(
+            'Proses gagal total',
+            (string) $meetingB->error_message,
+        );
+    }
+
+    public function test_quick_summary_returns_markdown(): void
+    {
+        $user = $this->userWithAiConfig();
+
+        $sse = 'data: {"choices":[{"delta":{"content":"## Ringkasan\nRapat berjalan lancar."}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake(['*/chat/completions' => Http::response($sse)]);
+
+        $response = $this->actingAs($user)->postJson('/mom/quick-summary', [
+            'transcript' => 'Pak A membahas target kuartal.',
+        ]);
+
+        $response->assertOk()->assertJsonStructure(['markdown']);
+
+        $markdown = $response->json('markdown');
+
+        $this->assertIsString($markdown);
+        $this->assertNotSame('', trim($markdown));
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (ClientRequest $request): bool {
+            $data = $request->data();
+
+            return str_contains($request->url(), '/chat/completions')
+                && $data['model'] === 'gpt-4o-mini'
+                && ($data['temperature'] ?? null) === 0.2
+                && ($data['max_tokens'] ?? null) === 4000
+                && str_contains($data['messages'][0]['content'] ?? '', 'Pak A membahas target kuartal.');
+        });
+    }
+
+    public function test_pdf_and_markdown_endpoints_download_files(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create();
+
+        $done = Meeting::factory()->for($user)->create([
+            'title' => 'Rapat Q3',
+            'status' => 'done',
+            'markdown' => '# MINUTES OF MEETING'."\n".'Isi notulen rapat Q3.',
+        ]);
+
+        Storage::disk('local')->put("pdfs/mom-{$done->id}.pdf", '%PDF-1.4 fake');
+        $done->update(['pdf_path' => "pdfs/mom-{$done->id}.pdf"]);
+
+        $this->actingAs($user)->get("/mom/{$done->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf')
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.pdf"');
+
+        $this->actingAs($user)->get("/mom/{$done->id}/markdown")
+            ->assertOk()
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.md"')
+            ->assertSee('# MINUTES OF MEETING', false)
+            ->assertSee('Isi notulen rapat Q3.', false);
+
+        $pending = Meeting::factory()->for($user)->create([
+            'title' => 'Rapat Berjalan',
+            'status' => 'generating',
+            'markdown' => 'parsial',
+            'pdf_path' => 'pdfs/mom-lama.pdf',
+        ]);
+
+        Storage::disk('local')->put('pdfs/mom-lama.pdf', '%PDF-1.4 lama');
+
+        $this->actingAs($user)->get("/mom/{$pending->id}/pdf")->assertNotFound();
+        $this->actingAs($user)->get("/mom/{$pending->id}/markdown")->assertNotFound();
+
+        $other = User::factory()->create();
+
+        $this->actingAs($other)->get("/mom/{$done->id}/pdf")->assertNotFound();
+        $this->actingAs($other)->get("/mom/{$done->id}/markdown")->assertNotFound();
+    }
+
+    private function userWithAiConfig(): User
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-test-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        return $user;
+    }
+}

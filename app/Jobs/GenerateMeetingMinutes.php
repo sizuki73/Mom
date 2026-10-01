@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Jobs\Concerns\HandlesMeetingFailures;
+use App\Models\AiSetting;
+use App\Models\Meeting;
+use App\Services\MomPdfGenerator;
+use App\Services\NineRouterClient;
+use App\Services\PromptBuilder;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+
+class GenerateMeetingMinutes implements ShouldQueue
+{
+    use Dispatchable;
+    use HandlesMeetingFailures;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
+
+    public int $timeout = 1800;
+
+    public int $tries = 2;
+
+    public int $backoff = 10;
+
+    public function __construct(public int $meetingId) {}
+
+    /**
+     * Alur: transkripsi (bila audio & transkrip kosong) → chat streaming → PDF → done.
+     */
+    public function handle(): void
+    {
+        $meeting = Meeting::find($this->meetingId);
+
+        if ($meeting === null) {
+            return;
+        }
+
+        $this->runPipeline($meeting, function (Meeting $meeting): void {
+            $user = $meeting->user;
+            $setting = AiSetting::forUser($user);
+            $client = NineRouterClient::forUser($user);
+
+            if ($meeting->audio_path !== null && trim((string) $meeting->transcript) === '') {
+                $meeting->update(['status' => 'transcribing', 'error_message' => null]);
+
+                $transcript = $client->transcribe(
+                    Storage::disk('local')->path($meeting->audio_path),
+                    (string) $setting->stt_model,
+                    (string) ($setting->rec_lang ?: 'id-ID'),
+                );
+
+                $meeting->update([
+                    'transcript' => $transcript,
+                    'progress_note' => 'Transkripsi selesai ('.mb_strlen($transcript).' karakter)',
+                ]);
+            }
+
+            $this->generate($meeting, $setting, $client);
+        });
+    }
+
+    /**
+     * Chat streaming tier quality_tier_full dengan throttle update DB 1×/detik,
+     * lalu render PDF.
+     */
+    private function generate(Meeting $meeting, AiSetting $setting, NineRouterClient $client): void
+    {
+        $meeting->update([
+            'status' => 'generating',
+            'progress_note' => 'Menyusun MoM…',
+            'error_message' => null,
+        ]);
+
+        $messages = [['role' => 'user', 'content' => PromptBuilder::build($meeting)]];
+
+        $partial = (string) ($meeting->markdown ?? '');
+
+        if (trim($partial) !== '') {
+            $messages[] = ['role' => 'assistant', 'content' => $partial];
+            $messages[] = ['role' => 'user', 'content' => 'Lanjutkan tepat dari akhir potongan di atas tanpa mengulang.'];
+        }
+
+        $markdown = '';
+        $lastSaved = null;
+
+        $result = $client->chatStream(
+            $messages,
+            (string) $setting->chat_model,
+            $setting->qualityOptions((string) $setting->quality_tier_full),
+            function (string $chunk) use ($meeting, &$markdown, &$lastSaved): void {
+                $markdown .= $chunk;
+                $now = Carbon::now();
+
+                if ($lastSaved === null || $now->greaterThanOrEqualTo($lastSaved->copy()->addSecond())) {
+                    $meeting->update([
+                        'markdown' => $markdown,
+                        'progress_note' => 'Menyusun MoM…',
+                    ]);
+
+                    $lastSaved = $now;
+                }
+            },
+        );
+
+        $meeting->update(['markdown' => $result !== '' ? $result : $markdown]);
+
+        $meeting->update([
+            'pdf_path' => app(MomPdfGenerator::class)->generate($meeting),
+            'status' => 'done',
+            'progress_note' => 'Selesai',
+            'error_message' => null,
+        ]);
+    }
+}
