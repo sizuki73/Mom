@@ -55,6 +55,17 @@ class LoginTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_mom_page_shows_logout_for_authed_user(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee('Keluar')
+            ->assertSee('action="/logout"', false);
+    }
+
     public function test_post_register_returns_404(): void
     {
         $response = $this->post('/register');
