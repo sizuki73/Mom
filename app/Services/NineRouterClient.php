@@ -1,0 +1,316 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\NineRouterException;
+use App\Models\AiSetting;
+use App\Models\User;
+use GuzzleHttp\Exception\ConnectException as GuzzleConnectException;
+use GuzzleHttp\Psr7\Utils;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response as ClientResponse;
+use Illuminate\Support\Facades\Http;
+
+class NineRouterClient
+{
+    public const string CONNECTION_ERROR = 'Koneksi ke 9Router gagal — periksa Base URL & API Key.';
+
+    private const int CHAT_TIMEOUT = 120;
+
+    private const int MODEL_TIMEOUT = 10;
+
+    private string $baseUrl;
+
+    private function __construct(private readonly AiSetting $setting)
+    {
+        $base = rtrim(trim((string) $setting->base_url), '/');
+        $this->baseUrl = str_ends_with($base, '/v1') ? $base : "{$base}/v1";
+    }
+
+    /**
+     * Ambil client untuk user; butuh base_url, api_key, chat_model, stt_model terisi.
+     *
+     * @throws NineRouterException bila konfigurasi belum lengkap
+     */
+    public static function forUser(User $user): self
+    {
+        $setting = AiSetting::forUser($user);
+
+        if (! $setting->hasValidConfig()) {
+            throw new NineRouterException('Pilih model di Pengaturan AI');
+        }
+
+        return new self($setting);
+    }
+
+    /**
+     * Daftar model chat: GET {base}/models.
+     *
+     * @return list<string>
+     */
+    public function listModels(): array
+    {
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models"));
+
+        $this->ensureSuccess($response);
+
+        return $this->modelIds($response);
+    }
+
+    /**
+     * Daftar model STT: GET {base}/models/stt; 404 → [] (endpoint tidak tersedia, isi manual).
+     *
+     * @return list<string>
+     */
+    public function listSttModels(): array
+    {
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models/stt"));
+
+        if ($response->status() === 404) {
+            return [];
+        }
+
+        $this->ensureSuccess($response);
+
+        return $this->modelIds($response);
+    }
+
+    /**
+     * Tes koneksi: completion 1 token (chat) + endpoint model STT (stt).
+     * Gagal HTTP per-check dikembalikan sebagai bool + pesan; error koneksi tetap melempar.
+     *
+     * @return array{chat: bool, stt: bool, message: string}
+     */
+    public function testConnection(): array
+    {
+        [$chat, $chatMessage] = $this->testChat();
+        [$stt, $sttMessage] = $this->testStt();
+
+        return [
+            'chat' => $chat,
+            'stt' => $stt,
+            'message' => trim("{$chatMessage} {$sttMessage}"),
+        ];
+    }
+
+    /**
+     * Streaming chat: POST {base}/chat/completions (stream:true), parse SSE per baris,
+     * panggil $onDelta per potongan konten, berhenti di [DONE].
+     *
+     * @param  list<array<string, mixed>>  $messages
+     * @param  array{temperature?: float, max_tokens?: int|null}  $opts
+     * @param  callable(string): mixed  $onDelta
+     */
+    public function chatStream(array $messages, string $model, array $opts, callable $onDelta): string
+    {
+        $payload = [
+            'model' => $model,
+            'messages' => $messages,
+            'stream' => true,
+        ];
+
+        if (isset($opts['temperature'])) {
+            $payload['temperature'] = (float) $opts['temperature'];
+        }
+
+        if (isset($opts['max_tokens'])) {
+            $payload['max_tokens'] = (int) $opts['max_tokens'];
+        }
+
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)
+            ->withOptions(['stream' => true])
+            ->post("{$this->baseUrl}/chat/completions", $payload));
+
+        $this->ensureSuccess($response);
+
+        return $this->consumeSse($response, $onDelta);
+    }
+
+    /**
+     * Transkripsi audio: POST multipart {base}/audio/transcriptions (response_format=json).
+     */
+    public function transcribe(string $filePath, string $model, string $language): string
+    {
+        $contents = file_get_contents($filePath);
+
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)
+            ->attach('file', $contents, basename($filePath))
+            ->post("{$this->baseUrl}/audio/transcriptions", [
+                'model' => $model,
+                'language' => $language,
+                'response_format' => 'json',
+            ]));
+
+        $this->ensureSuccess($response);
+
+        $text = $response->json('text');
+
+        return is_string($text) ? $text : '';
+    }
+
+    /**
+     * Baca body PSR per baris, kumpulkan event `data:` sampai blank line, proses, stop di [DONE].
+     */
+    private function consumeSse(ClientResponse $response, callable $onDelta): string
+    {
+        $stream = $response->toPsrResponse()->getBody();
+        $text = '';
+        $buffer = [];
+        $done = false;
+
+        $flush = function () use (&$buffer, &$text, &$done, $onDelta): void {
+            if ($buffer === []) {
+                return;
+            }
+
+            $payload = implode("\n", $buffer);
+            $buffer = [];
+
+            if (trim($payload) === '[DONE]') {
+                $done = true;
+
+                return;
+            }
+
+            $event = json_decode($payload, true);
+
+            if (! is_array($event)) {
+                return;
+            }
+
+            $chunk = $event['choices'][0]['delta']['content'] ?? null;
+
+            if (is_string($chunk) && $chunk !== '') {
+                $text .= $chunk;
+                $onDelta($chunk);
+            }
+        };
+
+        while (($line = Utils::readLine($stream)) !== '') {
+            $line = rtrim($line, "\r\n");
+
+            if ($line === '') {
+                $flush();
+
+                if ($done) {
+                    break;
+                }
+
+                continue;
+            }
+
+            if (! str_starts_with($line, 'data:')) {
+                continue;
+            }
+
+            $buffer[] = trim(substr($line, 5));
+        }
+
+        $flush();
+
+        return $text;
+    }
+
+    /**
+     * @return array{0: bool, 1: string}
+     */
+    private function testChat(): array
+    {
+        $model = trim((string) ($this->setting->chat_model ?? ''));
+
+        if ($model === '') {
+            $model = $this->listModels()[0] ?? '';
+        }
+
+        if ($model === '') {
+            return [false, 'Model chat belum dipilih di Pengaturan AI.'];
+        }
+
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)->post("{$this->baseUrl}/chat/completions", [
+            'model' => $model,
+            'messages' => [['role' => 'user', 'content' => 'ping']],
+            'max_tokens' => 1,
+        ]));
+
+        if ($response->failed()) {
+            return [false, "Chat gagal (HTTP {$response->status()})."];
+        }
+
+        return [true, 'Chat OK.'];
+    }
+
+    /**
+     * @return array{0: bool, 1: string}
+     */
+    private function testStt(): array
+    {
+        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models/stt"));
+
+        if ($response->successful()) {
+            return [true, 'STT OK.'];
+        }
+
+        if ($response->status() === 404) {
+            return [false, 'Endpoint STT tidak tersedia — isi model STT manual.'];
+        }
+
+        return [false, "STT gagal (HTTP {$response->status()})."];
+    }
+
+    private function pending(int $timeout): PendingRequest
+    {
+        return Http::timeout($timeout)->withToken((string) $this->setting->api_key);
+    }
+
+    /**
+     * Jalankan request; ConnectException (Guzzle / Illuminate) → pesan ramah.
+     *
+     * @param  callable(): ClientResponse  $callback
+     *
+     * @throws NineRouterException
+     */
+    private function send(callable $callback): ClientResponse
+    {
+        try {
+            return $callback();
+        } catch (GuzzleConnectException|ConnectionException $e) {
+            throw new NineRouterException(self::CONNECTION_ERROR, 0, $e);
+        }
+    }
+
+    /**
+     * @throws NineRouterException bila HTTP 4xx/5xx
+     */
+    private function ensureSuccess(ClientResponse $response): void
+    {
+        if ($response->failed()) {
+            throw new NineRouterException("Permintaan ke 9Router gagal (HTTP {$response->status()}).");
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function modelIds(ClientResponse $response): array
+    {
+        $payload = $response->json();
+        $items = is_array($payload) ? ($payload['data'] ?? $payload['models'] ?? []) : [];
+
+        if (! is_array($items)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($items as $item) {
+            if (is_string($item)) {
+                $ids[] = $item;
+            } elseif (is_array($item) && isset($item['id']) && is_string($item['id'])) {
+                $ids[] = $item['id'];
+            }
+        }
+
+        return array_values($ids);
+    }
+}
