@@ -573,6 +573,63 @@ function setRunUi(statusText, placeholderHtml) {
   if (!rawMarkdown.trim()) els.docBody.innerHTML = placeholderHtml;
 }
 
+/* ---------- Bar progres transkrip (hanya mode 'transcribe') ---------- */
+const TP = {
+  UPLOAD_MAX: 20,
+  QUEUE: 20,
+  CRAWL_START: 30,
+  CRAWL_CAP: 95,
+  DONE: 100,
+  CRAWL_INTERVAL_MS: 400,
+};
+
+const tpBar = (function () {
+  const wrap = document.getElementById('transcribeProgress');
+  const fill = document.getElementById('transcribeFill');
+  const pctEl = document.getElementById('transcribePct');
+  let crawlTimer = null;
+  let current = 0;
+
+  function stopCrawl() {
+    if (crawlTimer) { clearInterval(crawlTimer); crawlTimer = null; }
+  }
+
+  /** Tulis persen (integer 0..100) ke fill + label; 100 → stop crawl + class tp-done. */
+  function setPct(n) {
+    current = Math.max(0, Math.min(100, Math.round(n)));
+    fill.style.width = current + '%';
+    pctEl.textContent = current + '%';
+    wrap.setAttribute('aria-valuenow', String(current));
+    if (current >= TP.DONE) {
+      stopCrawl();
+      wrap.classList.add('tp-done');
+    }
+  }
+
+  function show() { wrap.style.display = 'flex'; }
+  function hide() { wrap.style.display = 'none'; }
+
+  /** Crawl +1%/tick mulai dari CRAWL_START, berhenti sendiri di CRAWL_CAP (idempoten). */
+  function startCrawl() {
+    if (crawlTimer) return;
+    if (current < TP.CRAWL_START) setPct(TP.CRAWL_START);
+    crawlTimer = setInterval(function () {
+      if (current >= TP.CRAWL_CAP) { stopCrawl(); return; }
+      setPct(current + 1);
+    }, TP.CRAWL_INTERVAL_MS);
+  }
+
+  /** Hentikan crawl, set 0%, sembunyikan (dipakai gagal/hentikan/reset form). */
+  function reset() {
+    stopCrawl();
+    wrap.classList.remove('tp-done');
+    setPct(0);
+    hide();
+  }
+
+  return { show: show, setPct: setPct, startCrawl: startCrawl, hide: hide, reset: reset };
+})();
+
 function buildMeetingFormData() {
   const fd = new FormData();
   const put = (key, value) => { if (value !== null && value !== undefined && value !== '') fd.append(key, value); };
@@ -670,6 +727,13 @@ function endRun(run, statusText, dotClass) {
   els.generateBtn.style.display = 'inline-flex';
   els.stopBtn.style.display = 'none';
   controller = null;
+  if (run.mode === 'transcribe') {
+    if (dotClass.indexOf('done') !== -1) {
+      tpBar.setPct(TP.DONE);
+    } else {
+      tpBar.reset();
+    }
+  }
 }
 
 function applyTranscript(text) {
@@ -699,6 +763,7 @@ function handlePollStatus(run, st) {
   if (st.status === 'queued') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Menunggu antrean worker…';
+    if (run.mode === 'transcribe') tpBar.setPct(TP.QUEUE);
     if (!run.warnedWorker && Date.now() - run.startedAt > QUEUE_WARN_MS) {
       run.warnedWorker = true;
       setNotice('Antrean worker lebih dari 5 menit — jalankan <code>php artisan queue:work</code> agar proses segera berjalan.', 'warn');
@@ -709,6 +774,7 @@ function handlePollStatus(run, st) {
   if (st.status === 'transcribing') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Men transkripsi audio…';
+    if (run.mode === 'transcribe') tpBar.startCrawl();
     if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
     return;
   }
@@ -732,6 +798,7 @@ function handlePollStatus(run, st) {
     // Upload selesai, menunggu worker menjalankan job STT (status masih draft).
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Menunggu antrean worker…';
+    if (run.mode === 'transcribe') tpBar.setPct(TP.QUEUE);
     if (!run.warnedWorker && Date.now() - run.startedAt > QUEUE_WARN_MS) {
       run.warnedWorker = true;
       setNotice('Antrean worker lebih dari 5 menit — jalankan <code>php artisan queue:work</code> agar proses segera berjalan.', 'warn');
@@ -809,18 +876,23 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
   submittedTranscript = null;
   controller = new AbortController();
   setRunUi('Mengunggah audio…', TRANSCRIBING_PLACEHOLDER);
+  tpBar.reset();
+  tpBar.show();
 
   try {
-    const fd = new FormData();
-    fd.append('audio', file);
-    const data = await apiFetch('/mom/transcribe', { method: 'POST', body: fd, signal: controller.signal });
+    const data = await apiUpload('/mom/transcribe', file, {
+      onProgress: function (fraction) { tpBar.setPct(fraction * TP.UPLOAD_MAX); },
+      signal: controller.signal,
+    });
     controller = null;
     if (!data || !data.meeting_id) throw new ApiError('Server tidak mengembalikan ID meeting.', 0);
+    tpBar.setPct(TP.QUEUE);
     currentMeetingId = data.meeting_id;
     currentMeetingStatus = null;
     startPolling(data.meeting_id, 'transcribe', null);
   } catch (e) {
     controller = null;
+    tpBar.reset();
     els.statusDot.className = 'dot';
     els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal transkripsi';
     els.generateBtn.style.display = 'inline-flex';
@@ -1243,6 +1315,7 @@ function resetForm() {
   // Dokumen MoM + state backend
   if (controller) controller.abort();
   if (pollRun) endRun(pollRun, 'Dihentikan', 'dot');
+  tpBar.reset();
   rawMarkdown = '';
   namaFile = 'MoM';
   currentMeetingId = null;
