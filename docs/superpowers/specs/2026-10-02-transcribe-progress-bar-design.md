@@ -56,7 +56,8 @@ apiUpload(url, file, { onProgress, signal }) → Promise<JSON>
 
 ### 3. Mesin fase — `public/js/mom.js`
 
-Objek kecil `tpBar` dengan API: `show()`, `setPct(n)`, `hide()`, `reset()`.
+Objek kecil `tpBar` dengan API: `show()`, `setPct(n)`, `startCrawl()`
+(idempoten, +1%/400 ms, cap 95), `hide()`, `reset()` (stop crawl + sembunyi).
 
 | Fase | Sumber | Bar |
 |---|---|---|
