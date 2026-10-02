@@ -46,7 +46,18 @@ class StoreMeetingRequest extends FormRequest
             'end_time' => ['sometimes', 'nullable', 'string', 'max:32'],
             'duration' => ['sometimes', 'nullable', 'string', 'max:64'],
             'transcript' => ['sometimes', 'nullable', 'string'],
-            'audio' => ['nullable', 'file', 'max:102400', 'mimes:mp3,wav,m4a,webm,ogg,flac'],
+            'audio' => ['nullable', 'file', 'max:1048576', 'mimes:mp3,wav,m4a,webm,ogg,flac'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'audio.max' => 'Ukuran file audio melebihi batas maksimum 1 GB.',
+            'audio.mimes' => 'Format audio tidak didukung (mp3, wav, m4a, webm, ogg, flac).',
         ];
     }
 }

@@ -77,33 +77,19 @@ class MeetingPipelineTest extends TestCase
 
         $user = $this->userWithAiConfig();
 
-        $oversizedPath = tempnam(sys_get_temp_dir(), 'mom-oversized-');
-        $stream = fopen($oversizedPath, 'wb');
-        ftruncate($stream, 101 * 1024 * 1024);
-        fclose($stream);
+        $this->actingAs($user)
+            ->post('/mom/transcribe', [
+                'audio' => UploadedFile::fake()->create('rapat.mp3', 1048577),
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJson(['message' => 'Ukuran file audio melebihi batas maksimum 1 GB.']);
 
-        try {
-            $oversized = new UploadedFile($oversizedPath, 'rapat.mp3', 'audio/mpeg', null, true);
-
-            $this->actingAs($user)
-                ->post('/mom/transcribe', ['audio' => $oversized], ['Accept' => 'application/json'])
-                ->assertStatus(422);
-        } finally {
-            @unlink($oversizedPath);
-        }
-
-        $exePath = tempnam(sys_get_temp_dir(), 'mom-exe-');
-        file_put_contents($exePath, "MZ\x90\x00 bukan audio");
-
-        try {
-            $exe = new UploadedFile($exePath, 'program.exe', 'application/octet-stream', null, true);
-
-            $this->actingAs($user)
-                ->post('/mom/transcribe', ['audio' => $exe], ['Accept' => 'application/json'])
-                ->assertStatus(422);
-        } finally {
-            @unlink($exePath);
-        }
+        $this->actingAs($user)
+            ->post('/mom/transcribe', [
+                'audio' => UploadedFile::fake()->create('program.exe', 64),
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJson(['message' => 'Format audio tidak didukung (mp3, wav, m4a, webm, ogg, flac).']);
 
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('meetings', 0);
@@ -149,6 +135,22 @@ class MeetingPipelineTest extends TestCase
         Storage::disk('local')->assertMissing($oldAudioPath);
         Storage::disk('local')->assertExists($meeting->audio_path);
         Queue::assertPushed(TranscribeMeetingAudio::class, 2);
+    }
+
+    public function test_audio_exactly_1gb_is_accepted(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+
+        $this->actingAs($user)->post('/mom/transcribe', [
+            'audio' => UploadedFile::fake()->create('rapat.mp3', 1048576),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonStructure(['meeting_id']);
+
+        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
     }
 
     public function test_pipeline_completes_and_builds_pdf(): void
