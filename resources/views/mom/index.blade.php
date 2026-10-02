@@ -93,6 +93,10 @@
           <button class="btn btn-ghost btn-sm" id="removeAudioFileBtn" type="button">🗑 Hapus File</button>
         </div>
         <button class="btn btn-ghost btn-sm" id="transcribeAudioBtn" type="button" style="margin-top:8px;">Transkrip File Audio</button>
+        <div class="tp-wrap" id="transcribeProgress" style="display:none;" role="progressbar" aria-label="Progres transkripsi audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="tp-track"><div class="tp-fill" id="transcribeFill" style="width:0%;"></div></div>
+          <span class="tp-pct" id="transcribePct">0%</span>
+        </div>
         <p class="hint" id="recNotice"></p>
         <p class="hint">Transkripsi suara diproses oleh mesin speech-to-text bawaan browser (bukan Claude) dan dapat melibatkan layanan pihak ketiga sesuai browser yang digunakan. Hindari merekam informasi yang sangat rahasia bila ini menjadi perhatian, dan selalu periksa ulang hasil transkrip sebelum diproses AI.</p>
       </div>
@@ -148,6 +152,38 @@
   </div>
 
 </div>
+@endsection
+
+@section('styles')
+    <style>
+      .tp-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .tp-track {
+        flex: 1;
+        height: 6px;
+        background: var(--line);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+      .tp-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--green);
+        border-radius: var(--radius);
+        transition: width 0.25s ease;
+      }
+      .tp-pct {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--ink-soft);
+        min-width: 36px;
+        text-align: right;
+      }
+    </style>
 @endsection
 
 @section('scripts')

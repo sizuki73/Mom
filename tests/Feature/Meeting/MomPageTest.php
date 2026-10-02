@@ -71,4 +71,25 @@ class MomPageTest extends TestCase
             ->assertDontSee('Manajemen User', false)
             ->assertDontSee(route('admin.users.index'), false);
     }
+
+    public function test_mom_page_contains_transcribe_progress_bar_under_button(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee('id="transcribeProgress"', false)
+            ->assertSee('id="transcribeFill"', false)
+            ->assertSee('id="transcribePct"', false)
+            ->assertSee('class="tp-track"', false);
+
+        $content = (string) $response->getContent();
+        $btn = strpos($content, 'id="transcribeAudioBtn"');
+        $bar = strpos($content, 'id="transcribeProgress"');
+
+        $this->assertNotFalse($btn, 'Tombol transcribe tidak ditemukan.');
+        $this->assertNotFalse($bar, 'Elemen progress bar tidak ditemukan.');
+        $this->assertGreaterThan($btn, $bar, 'Bar harus berada setelah tombol Transkrip File Audio.');
+    }
 }
