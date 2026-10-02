@@ -55,6 +55,10 @@
             <h2>Masuk</h2>
             <p class="sub">Gunakan akun yang diberikan oleh administrator untuk mengakses aplikasi.</p>
 
+            @if (session('status'))
+                <div class="notice notice-ok" style="margin-bottom: 12px;">{{ session('status') }}</div>
+            @endif
+
             <form method="POST" action="{{ route('login') }}">
                 @csrf
 

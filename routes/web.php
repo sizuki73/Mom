@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\MomController;
 use App\Http\Controllers\SettingsController;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +18,10 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth');
+
+Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
+    ->middleware('signed')
+    ->name('verification.verify');
 
 Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
     Route::get('/', [MomController::class, 'index'])->name('index');

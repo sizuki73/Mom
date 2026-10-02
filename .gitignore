@@ -39,3 +39,5 @@ Thumbs.db
 /storage/app/pdf/
 /storage/app/pdfs/
 *.pdf
+
+docs/credential.md

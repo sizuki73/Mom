@@ -23,22 +23,31 @@ class UserController extends Controller
     }
 
     /**
-     * Create a new user from explicitly validated fields.
+     * Create a new user from explicitly validated fields and send the
+     * account activation email via SMTP2GO.
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
         $data = $request->validated();
 
-        User::create([
+        $user = User::create([
             'name' => $data['name'],
             'email' => $data['email'],
             'password' => $data['password'],
             'role' => $data['role'],
         ]);
 
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable) {
+            return redirect()
+                ->route('admin.users.index')
+                ->with('status', 'Pengguna ditambahkan, tetapi email aktivasi GAGAL terkirim. Periksa konfigurasi SMTP lalu buat ulang atau hubungi admin sistem.');
+        }
+
         return redirect()
             ->route('admin.users.index')
-            ->with('status', 'Pengguna berhasil ditambahkan.');
+            ->with('status', 'Pengguna berhasil ditambahkan. Email aktivasi telah dikirim ke '.$user->email.' — minta pengguna membukanya untuk mengaktifkan akun.');
     }
 
     /**

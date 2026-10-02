@@ -16,6 +16,7 @@ class AdminUserSeeder extends Seeder
             ['email' => 'admin@local.test'],
             [
                 'name' => 'Administrator',
+                'email_verified_at' => now(),
                 'password' => 'password',
                 'role' => User::ROLE_ADMIN,
             ],

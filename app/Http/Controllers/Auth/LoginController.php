@@ -25,6 +25,21 @@ class LoginController extends Controller
     public function login(LoginRequest $request): RedirectResponse
     {
         if (Auth::attempt($request->only('email', 'password'))) {
+            $user = Auth::user();
+
+            if (! $user->hasVerifiedEmail()) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return redirect()
+                    ->route('login')
+                    ->withInput($request->only('email'))
+                    ->withErrors([
+                        'email' => 'Email belum diaktifkan. Periksa email Anda untuk tautan aktivasi.',
+                    ]);
+            }
+
             $request->session()->regenerate();
 
             return redirect()->intended('/mom');

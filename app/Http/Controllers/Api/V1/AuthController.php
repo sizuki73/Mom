@@ -19,6 +19,12 @@ class AuthController extends Controller
 
         $user = Auth::user();
 
+        if (! $user->hasVerifiedEmail()) {
+            Auth::logout();
+
+            return $this->fail('Akun belum diaktifkan. Periksa email Anda untuk tautan aktivasi.', 403);
+        }
+
         return $this->ok([
             'token' => $user->createToken('mobile')->plainTextToken,
             'user' => $this->profile($user),
