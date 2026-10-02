@@ -207,6 +207,84 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
+/**
+ * Upload file (XHR) agar mendapat event progress: + X-CSRF-TOKEN, FormData field 'audio'.
+ * Semantik error identik apiFetch: 401/redirect login → /login, non-2xx → setNotice + ApiError,
+ * success:false → gagal; abort lewat signal → lempar AbortError (tanpa notice).
+ * options: { onProgress(fraction 0..1), signal, silent }.
+ */
+function apiUpload(url, file, options = {}) {
+  return new Promise(function (resolve, reject) {
+    const xhr = new XMLHttpRequest();
+    const fd = new FormData();
+    fd.append('audio', file);
+
+    xhr.open('POST', url, true);
+    xhr.responseType = 'text';
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('X-CSRF-TOKEN', CSRF_TOKEN);
+
+    if (options.onProgress) {
+      xhr.upload.addEventListener('progress', function (e) {
+        if (e.lengthComputable) options.onProgress(e.loaded / e.total);
+      });
+    }
+
+    function abortError() {
+      const err = new Error('Dibatalkan.');
+      err.name = 'AbortError';
+      return err;
+    }
+
+    if (options.signal) {
+      if (options.signal.aborted) { reject(abortError()); return; }
+      options.signal.addEventListener('abort', function () { xhr.abort(); });
+    }
+
+    xhr.addEventListener('abort', function () { reject(abortError()); });
+
+    xhr.addEventListener('error', function () {
+      if (options.signal && options.signal.aborted) { reject(abortError()); return; }
+      const message = 'Tidak dapat terhubung ke server.';
+      if (!options.silent) setNotice(esc(message), 'error');
+      reject(new ApiError(message, 0));
+    });
+
+    xhr.addEventListener('load', function () {
+      const status = xhr.status;
+      if (status === 401 || (xhr.responseURL && xhr.responseURL.indexOf('/login') !== -1)) {
+        window.location.href = '/login';
+        reject(new ApiError('Sesi Anda berakhir.', 401));
+        return;
+      }
+
+      let data = null;
+      const contentType = xhr.getResponseHeader('content-type') || '';
+      if (contentType.indexOf('application/json') !== -1 && xhr.responseText) {
+        try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+      }
+
+      if (status < 200 || status >= 300) {
+        const message = messageFromPayload(status, data);
+        if (!options.silent) setNotice(esc(message), 'error');
+        reject(new ApiError(message, status));
+        return;
+      }
+
+      if (data && data.success === false) {
+        const message = data.message || 'Permintaan gagal.';
+        if (!options.silent) setNotice(esc(message), 'error');
+        reject(new ApiError(message, status));
+        return;
+      }
+
+      resolve(data);
+    });
+
+    xhr.send(fd);
+  });
+}
+
 /* ---------- Pengaturan (settings) ---------- */
 const settings = {
   tierFull: 'complex',
