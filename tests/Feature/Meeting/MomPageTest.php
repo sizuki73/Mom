@@ -49,4 +49,26 @@ class MomPageTest extends TestCase
         $this->assertNotFalse($momJs, 'Tag script mom.js tidak ditemukan.');
         $this->assertLessThan($momJs, $purify, 'DOMPurify harus dimuat sebelum mom.js.');
     }
+
+    public function test_admin_sees_manajemen_user_link_in_topbar(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $response = $this->actingAs($admin)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee(route('admin.users.index'), false)
+            ->assertSee('Manajemen User', false);
+    }
+
+    public function test_regular_user_does_not_see_manajemen_user_link(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertDontSee('Manajemen User', false)
+            ->assertDontSee(route('admin.users.index'), false);
+    }
 }
