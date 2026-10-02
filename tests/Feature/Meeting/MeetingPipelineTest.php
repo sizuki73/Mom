@@ -239,6 +239,8 @@ class MeetingPipelineTest extends TestCase
         $this->assertStringContainsString('# MINUTES OF MEETING', (string) $meeting->markdown);
         $this->assertSame('Selesai', $meeting->progress_note);
         $this->assertNull($meeting->error_message);
+        $this->assertNull($meeting->audio_path, 'File asli harus dihapus setelah transkrip (generate).');
+        Storage::disk('local')->assertMissing('uploads/meetings/audio-pipeline.mp3');
         $this->assertSame("pdfs/mom-{$meeting->id}.pdf", $meeting->pdf_path);
         Storage::disk('local')->assertExists("pdfs/mom-{$meeting->id}.pdf");
 
@@ -264,6 +266,39 @@ class MeetingPipelineTest extends TestCase
             ->assertJsonPath('transcript', 'Transkrip hasil rapat uji.')
             ->assertJsonPath('markdown', $meeting->markdown)
             ->assertJsonPath('error_message', null);
+    }
+
+    public function test_generate_uses_shared_transcriber_and_cleans_audio(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->userWithAiConfig();
+
+        Storage::disk('local')->put('uploads/meetings/besar.mp3', 'byte-audio');
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => null,
+            'audio_path' => 'uploads/meetings/besar.mp3',
+            'status' => 'queued',
+        ]);
+
+        $this->mock(AudioTranscriber::class)->shouldReceive('transcribe')
+            ->once()->andReturn('Transkrip hasil audio besar.');
+
+        $sse = 'data: {"choices":[{"delta":{"content":"# MINUTES OF MEETING\n\nIsi."}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake(['*/chat/completions' => Http::response($sse)]);
+
+        (new GenerateMeetingMinutes($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('done', $meeting->status);
+        $this->assertSame('Transkrip hasil audio besar.', $meeting->transcript);
+        $this->assertNull($meeting->audio_path);
+        Storage::disk('local')->assertMissing('uploads/meetings/besar.mp3');
+        Http::assertSentCount(1);
     }
 
     public function test_job_marks_failed_with_friendly_message(): void

@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Jobs\Concerns\HandlesMeetingFailures;
 use App\Models\AiSetting;
 use App\Models\Meeting;
+use App\Services\AudioTranscriber;
 use App\Services\MomPdfGenerator;
 use App\Services\NineRouterClient;
 use App\Services\PromptBuilder;
@@ -24,7 +25,7 @@ class GenerateMeetingMinutes implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    public int $timeout = 1800;
+    public int $timeout = 3600;
 
     public int $tries = 2;
 
@@ -51,16 +52,30 @@ class GenerateMeetingMinutes implements ShouldQueue
             if ($meeting->audio_path !== null && trim((string) $meeting->transcript) === '') {
                 $meeting->update(['status' => 'transcribing', 'error_message' => null]);
 
-                $transcript = $client->transcribe(
-                    Storage::disk('local')->path($meeting->audio_path),
-                    (string) $setting->stt_model,
-                    (string) ($setting->rec_lang ?: 'id-ID'),
+                $transcript = app(AudioTranscriber::class)->transcribe(
+                    $client,
+                    Storage::disk('local')->path((string) $meeting->audio_path),
+                    $setting,
+                    function (int $index, int $total) use ($meeting): void {
+                        $meeting->update([
+                            'progress_note' => "Mentranskripsi bagian {$index}/{$total}…",
+                            'progress_percent' => min(95, 30 + (int) round(65 * $index / $total)),
+                        ]);
+                    },
                 );
+
+                $storedPath = (string) $meeting->audio_path;
 
                 $meeting->update([
                     'transcript' => $transcript,
+                    'progress_percent' => null,
                     'progress_note' => 'Transkripsi selesai ('.mb_strlen($transcript).' karakter)',
                 ]);
+
+                if ($storedPath !== '') {
+                    Storage::disk('local')->delete($storedPath);
+                    $meeting->update(['audio_path' => null]);
+                }
             }
 
             $this->generate($meeting, $setting, $client);
