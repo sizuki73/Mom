@@ -36,6 +36,19 @@ class AccountActivationTest extends TestCase
         Notification::assertSentTo($created, VerifyEmail::class);
     }
 
+    public function test_activation_email_content_is_rendered(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $mail = (new VerifyEmail)->toMail($user);
+        $html = $mail->render();
+
+        $this->assertStringContainsString('Aktivasi Akun', $mail->subject);
+        $this->assertStringContainsString('Aktifkan Akun Sekarang', $html);
+        $this->assertStringContainsString('/email/verify/'.$user->id.'/', $html);
+        $this->assertStringContainsString($user->email, $html);
+    }
+
     public function test_unverified_user_cannot_login(): void
     {
         $user = User::factory()->unverified()->create(['password' => 'rahasia123']);

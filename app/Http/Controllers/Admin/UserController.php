@@ -39,7 +39,9 @@ class UserController extends Controller
 
         try {
             $user->sendEmailVerificationNotification();
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            report($e);
+
             return redirect()
                 ->route('admin.users.index')
                 ->with('status', 'Pengguna ditambahkan, tetapi email aktivasi GAGAL terkirim. Periksa konfigurasi SMTP lalu buat ulang atau hubungi admin sistem.');
