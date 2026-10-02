@@ -88,7 +88,7 @@
 
     <div class="settings-section">
       <label class="settings-label" for="apiKeySetting">API Key</label>
-      <input type="text" id="apiKeySetting" placeholder="tempel API key 9Router di sini" autocomplete="off" spellcheck="false">
+      <input type="password" id="apiKeySetting" placeholder="tempel API key 9Router di sini" autocomplete="off" spellcheck="false">
       <p class="hint" id="apiKeyHint" style="display:none;"></p>
     </div>
 

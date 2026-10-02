@@ -277,7 +277,13 @@ class MeetingPipelineTest extends TestCase
         $sse = 'data: {"choices":[{"delta":{"content":"## Ringkasan\nRapat berjalan lancar."}}]}'."\n\n"
             .'data: [DONE]'."\n\n";
 
-        Http::fake(['*/chat/completions' => Http::response($sse)]);
+        $timeout = null;
+
+        Http::fake(function ($request, $options) use (&$timeout, $sse) {
+            $timeout = $options['timeout'] ?? null;
+
+            return Http::response($sse);
+        });
 
         $response = $this->actingAs($user)->postJson('/mom/quick-summary', [
             'transcript' => 'Pak A membahas target kuartal.',
@@ -289,6 +295,7 @@ class MeetingPipelineTest extends TestCase
 
         $this->assertIsString($markdown);
         $this->assertNotSame('', trim($markdown));
+        $this->assertSame(60, $timeout, 'Quick summary harus memakai timeout 60 detik.');
 
         Http::assertSentCount(1);
         Http::assertSent(function (ClientRequest $request): bool {
@@ -300,6 +307,23 @@ class MeetingPipelineTest extends TestCase
                 && ($data['max_tokens'] ?? null) === 4000
                 && str_contains($data['messages'][0]['content'] ?? '', 'Pak A membahas target kuartal.');
         });
+    }
+
+    public function test_quick_summary_returns_422_on_upstream_failure(): void
+    {
+        $user = $this->userWithAiConfig();
+
+        Http::fake(['*/chat/completions' => Http::response('boom', 500)]);
+
+        $response = $this->actingAs($user)->postJson('/mom/quick-summary', [
+            'transcript' => 'Pak A membahas target kuartal.',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJson(['success' => false])
+            ->assertJsonStructure(['success', 'message']);
+
+        $this->assertStringContainsString('HTTP 500', (string) $response->json('message'));
     }
 
     public function test_pdf_and_markdown_endpoints_download_files(): void

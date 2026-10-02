@@ -3,7 +3,7 @@
  * Aturan wiring: semua fetch membawa header X-CSRF-TOKEN dari meta csrf-token;
  * error non-2xx → setNotice merah (422 → pesan dari response, 401 → redirect /login);
  * proxy error (HTTP 200 + success:false) diperlakukan sebagai gagal (ruling T5).
- * Vendor: marked, xlsx, mammoth, pdf.js, html2pdf — public/js/vendor/.
+ * Vendor: marked, DOMPurify, xlsx, mammoth, pdf.js, html2pdf — public/js/vendor/.
  */
 let backendReady = false;        // endpoint backend merespons (probe GET /settings)
 let hasValidConfig = false;      // base_url + api_key + chat_model + stt_model terisi (dari GET /settings)
@@ -466,11 +466,17 @@ async function init() {
 }
 init();
 
-function renderMarkdown(md) {
+function renderMarkdown(md, target) {
+  const el = target || els.docBody;
   try {
-    els.docBody.innerHTML = marked.parse(md);
+    if (!window.DOMPurify) {
+      // Catatan: DOMPurify gagal dimuat — tampilkan markdown mentah sebagai teks, jangan suntik HTML.
+      el.textContent = md;
+      return;
+    }
+    el.innerHTML = DOMPurify.sanitize(marked.parse(md));
   } catch (e) {
-    els.docBody.textContent = md;
+    el.textContent = md;
   }
 }
 
@@ -769,7 +775,7 @@ quickBtn.addEventListener('click', async () => {
       body: JSON.stringify({ transcript: transkrip }),
       signal: quickController.signal,
     });
-    quickOutput.innerHTML = marked.parse((json && json.markdown) || '');
+    renderMarkdown((json && json.markdown) || '', quickOutput);
   } catch (e) {
     if (e.name === 'AbortError') {
       quickOutput.style.display = 'none';

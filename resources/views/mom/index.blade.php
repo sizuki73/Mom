@@ -156,5 +156,6 @@
     <script src="{{ asset('js/vendor/mammoth.browser.min.js') }}"></script>
     <script src="{{ asset('js/vendor/pdf.min.js') }}"></script>
     <script src="{{ asset('js/vendor/html2pdf.bundle.min.js') }}"></script>
+    <script src="{{ asset('js/vendor/purify.min.js') }}"></script>
     <script src="{{ asset('js/mom.js') }}"></script>
 @endsection

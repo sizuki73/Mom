@@ -102,7 +102,7 @@ class NineRouterClient
      * @param  array{temperature?: float, max_tokens?: int|null}  $opts
      * @param  callable(string): mixed  $onDelta
      */
-    public function chatStream(array $messages, string $model, array $opts, callable $onDelta): string
+    public function chatStream(array $messages, string $model, array $opts, callable $onDelta, ?int $timeoutSeconds = null): string
     {
         $payload = [
             'model' => $model,
@@ -118,7 +118,7 @@ class NineRouterClient
             $payload['max_tokens'] = (int) $opts['max_tokens'];
         }
 
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)
+        $response = $this->send(fn (): ClientResponse => $this->pending($timeoutSeconds ?? self::CHAT_TIMEOUT)
             ->withOptions(['stream' => true])
             ->post("{$this->baseUrl}/chat/completions", $payload));
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Meeting;
 
+use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
@@ -55,8 +56,8 @@ class WebWiringTest extends TestCase
         Storage::disk('local')->assertExists($meeting->audio_path);
 
         Queue::assertPushed(
-            \App\Jobs\GenerateMeetingMinutes::class,
-            fn (\App\Jobs\GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+            GenerateMeetingMinutes::class,
+            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
         );
     }
 

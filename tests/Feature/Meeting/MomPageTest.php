@@ -32,4 +32,21 @@ class MomPageTest extends TestCase
 
         $response->assertRedirect('/login');
     }
+
+    public function test_mom_page_loads_dom_purify_before_mom_js(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()->assertSee('js/vendor/purify.min.js', false);
+
+        $content = (string) $response->getContent();
+        $purify = strpos($content, 'js/vendor/purify.min.js');
+        $momJs = strpos($content, 'js/mom.js');
+
+        $this->assertNotFalse($purify, 'Tag script purify.min.js tidak ditemukan.');
+        $this->assertNotFalse($momJs, 'Tag script mom.js tidak ditemukan.');
+        $this->assertLessThan($momJs, $purify, 'DOMPurify harus dimuat sebelum mom.js.');
+    }
 }

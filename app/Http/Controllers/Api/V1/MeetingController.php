@@ -72,15 +72,23 @@ class MeetingController extends Controller
     {
         abort_unless($meeting->isVisibleTo($request->user()), 404);
 
-        if (! AiSetting::forUser($request->user())->hasValidConfig()) {
+        if (! AiSetting::forUser($meeting->user)->hasValidConfig()) {
             return $this->fail('Pilih model di Pengaturan AI', 422);
         }
 
-        $meeting->update([
+        $payload = [
             'status' => 'queued',
             'progress_note' => 'Menunggu antrean…',
             'error_message' => null,
-        ]);
+        ];
+
+        // Lanjutkan dokumen lama hanya untuk percobaan gagal; status lain mulai dari kosong.
+        if ($meeting->status !== 'failed') {
+            $payload['markdown'] = null;
+            $payload['pdf_path'] = null;
+        }
+
+        $meeting->update($payload);
 
         GenerateMeetingMinutes::dispatch($meeting->id);
 

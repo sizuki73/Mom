@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\NineRouterException;
 use App\Http\Requests\StoreMeetingRequest;
 use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Services\NineRouterClient;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -18,6 +20,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class MomController extends Controller
 {
+    /**
+     * Timeout (detik) khusus ringkasan cepat — plan menetapkan 60, bukan 120.
+     */
+    private const int QUICK_SUMMARY_TIMEOUT = 60;
+
     /**
      * Halaman utama MoM (riwayat/detail diisi Task 10).
      */
@@ -148,7 +155,8 @@ class MomController extends Controller
     }
 
     /**
-     * Ringkas cepat transkrip (sinkron, tier quality_tier_quick) → {markdown}.
+     * Ringkas cepat transkrip (sinkron, tier quality_tier_quick, timeout 60 dtk) → {markdown}.
+     * Kegagalan upstream dikembalikan sebagai 422 dalam envelope, bukan 500.
      */
     public function quickSummary(Request $request): JsonResponse
     {
@@ -163,12 +171,20 @@ class MomController extends Controller
             return response()->json(['message' => 'Pilih model di Pengaturan AI'], 422);
         }
 
-        $markdown = NineRouterClient::forUser($user)->chatStream(
-            [['role' => 'user', 'content' => $this->quickPrompt($data['transcript'])]],
-            (string) $setting->chat_model,
-            $setting->qualityOptions((string) $setting->quality_tier_quick),
-            static fn (): null => null,
-        );
+        try {
+            $markdown = NineRouterClient::forUser($user)->chatStream(
+                [['role' => 'user', 'content' => $this->quickPrompt($data['transcript'])]],
+                (string) $setting->chat_model,
+                $setting->qualityOptions((string) $setting->quality_tier_quick),
+                static fn (): null => null,
+                self::QUICK_SUMMARY_TIMEOUT,
+            );
+        } catch (NineRouterException|ConnectionException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         return response()->json(['markdown' => $markdown]);
     }

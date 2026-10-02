@@ -9,6 +9,7 @@ use App\Models\Meeting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
@@ -165,6 +166,143 @@ class ApiMeetingTest extends TestCase
             fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
         );
         Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+    }
+
+    public function test_generate_on_done_meeting_clears_previous_document(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-test-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'status' => 'done',
+            'progress_note' => 'Selesai',
+            'markdown' => '# MINUTES OF MEETING (versi lama)',
+            'pdf_path' => 'pdfs/mom-lama.pdf',
+            'error_message' => null,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson("/api/v1/meetings/{$meeting->id}/generate")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.meeting_id', $meeting->id);
+
+        $fresh = $meeting->fresh();
+
+        $this->assertSame('queued', $fresh->status);
+        $this->assertNull($fresh->markdown);
+        $this->assertNull($fresh->pdf_path);
+        $this->assertNull($fresh->error_message);
+
+        Queue::assertPushed(
+            GenerateMeetingMinutes::class,
+            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+        );
+    }
+
+    public function test_generate_on_failed_meeting_keeps_partial_markdown_for_continuation(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-test-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'status' => 'failed',
+            'progress_note' => 'Gagal',
+            'markdown' => '# MINUTES OF MEETING (parsial)',
+            'pdf_path' => null,
+            'error_message' => 'Permintaan ke 9Router gagal (HTTP 500).',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson("/api/v1/meetings/{$meeting->id}/generate")->assertOk();
+
+        $fresh = $meeting->fresh();
+
+        $this->assertSame('queued', $fresh->status);
+        $this->assertSame('# MINUTES OF MEETING (parsial)', $fresh->markdown);
+        $this->assertNull($fresh->error_message);
+
+        Queue::assertPushed(GenerateMeetingMinutes::class, 1);
+    }
+
+    public function test_generate_pre_flights_meeting_owner_ai_config(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create();
+        AiSetting::forUser($owner);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        AiSetting::forUser($admin)->update([
+            'api_key' => 'sk-admin-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        $meeting = Meeting::factory()->for($owner)->create([
+            'status' => 'done',
+            'markdown' => '# MINUTES OF MEETING',
+            'pdf_path' => 'pdfs/mom-antre.pdf',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->postJson("/api/v1/meetings/{$meeting->id}/generate")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Pilih model di Pengaturan AI');
+
+        Queue::assertNothingPushed();
+
+        $fresh = $meeting->fresh();
+
+        $this->assertSame('done', $fresh->status);
+        $this->assertSame('# MINUTES OF MEETING', $fresh->markdown);
+    }
+
+    public function test_quick_summary_upstream_failure_stays_in_envelope(): void
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-test-1234ABCD',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_model' => 'whisper-1',
+        ]);
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'status' => 'done',
+            'transcript' => 'Transkrip uji.',
+        ]);
+
+        Http::fake(['*/chat/completions' => Http::response('boom', 500)]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->postJson("/api/v1/meetings/{$meeting->id}/quick-summary");
+
+        $response->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('data', null);
+
+        $this->assertStringContainsString('HTTP 500', (string) $response->json('message'));
     }
 
     public function test_pdf_endpoint_returns_pdf_content_type(): void
