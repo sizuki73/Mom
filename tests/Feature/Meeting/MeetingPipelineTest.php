@@ -7,6 +7,7 @@ use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\User;
+use App\Services\AudioTranscriber;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request as PsrRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +16,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Tests\TestCase;
 
 class MeetingPipelineTest extends TestCase
@@ -113,6 +115,8 @@ class MeetingPipelineTest extends TestCase
             fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
 
+        $storedPath = $meeting->audio_path;
+
         (new TranscribeMeetingAudio($meeting->id))->handle();
 
         $meeting->refresh();
@@ -120,6 +124,9 @@ class MeetingPipelineTest extends TestCase
         $this->assertSame('draft', $meeting->status);
         $this->assertSame('Halo dunia', $meeting->transcript);
         $this->assertSame('Transkripsi selesai (10 karakter)', $meeting->progress_note);
+        $this->assertNull($meeting->progress_percent);
+        $this->assertNull($meeting->audio_path, 'File asli harus dihapus setelah transkrip sukses.');
+        Storage::disk('local')->assertMissing($storedPath);
 
         $oldAudioPath = $meeting->audio_path;
 
@@ -131,8 +138,8 @@ class MeetingPipelineTest extends TestCase
 
         $meeting->refresh();
 
-        $this->assertNotSame($oldAudioPath, $meeting->audio_path);
-        Storage::disk('local')->assertMissing($oldAudioPath);
+        $this->assertNull($oldAudioPath);
+        $this->assertNotNull($meeting->audio_path);
         Storage::disk('local')->assertExists($meeting->audio_path);
         Queue::assertPushed(TranscribeMeetingAudio::class, 2);
     }
@@ -151,6 +158,31 @@ class MeetingPipelineTest extends TestCase
             ->assertJsonStructure(['meeting_id']);
 
         Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+    }
+
+    public function test_segmenter_failure_marks_failed_with_clear_message_and_keeps_audio(): void
+    {
+        Storage::fake('local');
+        $user = $this->userWithAiConfig();
+        Storage::disk('local')->put('uploads/meetings/besar.mp3', 'byte-audio');
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => null,
+            'audio_path' => 'uploads/meetings/besar.mp3',
+            'status' => 'queued',
+        ]);
+
+        $this->mock(AudioTranscriber::class)->shouldReceive('transcribe')->once()->andThrow(
+            new RuntimeException('ffmpeg tidak ditemukan di server — pasang ffmpeg agar audio besar dapat diproses.'),
+        );
+
+        (new TranscribeMeetingAudio($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('failed', $meeting->status);
+        $this->assertStringContainsString('ffmpeg', (string) $meeting->error_message);
+        $this->assertSame('uploads/meetings/besar.mp3', $meeting->audio_path);
+        Storage::disk('local')->assertExists('uploads/meetings/besar.mp3');
     }
 
     public function test_status_endpoint_exposes_progress_percent(): void

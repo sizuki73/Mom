@@ -33,6 +33,11 @@ trait HandlesMeetingFailures
                 'status' => 'failed',
                 'error_message' => $e->getMessage(),
             ]);
+        } catch (\RuntimeException $e) {
+            $meeting->update([
+                'status' => 'failed',
+                'error_message' => $e->getMessage(),
+            ]);
         }
     }
 

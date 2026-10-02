@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Jobs\Concerns\HandlesMeetingFailures;
 use App\Models\AiSetting;
 use App\Models\Meeting;
+use App\Services\AudioTranscriber;
 use App\Services\NineRouterClient;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -21,7 +22,7 @@ class TranscribeMeetingAudio implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    public int $timeout = 600;
+    public int $timeout = 3600;
 
     public int $tries = 2;
 
@@ -46,17 +47,31 @@ class TranscribeMeetingAudio implements ShouldQueue
 
             $meeting->update(['status' => 'transcribing', 'error_message' => null]);
 
-            $transcript = NineRouterClient::forUser($user)->transcribe(
+            $transcript = app(AudioTranscriber::class)->transcribe(
+                NineRouterClient::forUser($user),
                 Storage::disk('local')->path((string) $meeting->audio_path),
-                (string) $setting->stt_model,
-                (string) ($setting->rec_lang ?: 'id-ID'),
+                $setting,
+                function (int $index, int $total) use ($meeting): void {
+                    $meeting->update([
+                        'progress_note' => "Mentranskripsi bagian {$index}/{$total}…",
+                        'progress_percent' => min(95, 30 + (int) round(65 * $index / $total)),
+                    ]);
+                },
             );
+
+            $storedPath = (string) $meeting->audio_path;
 
             $meeting->update([
                 'transcript' => $transcript,
                 'status' => 'draft',
+                'progress_percent' => null,
                 'progress_note' => 'Transkripsi selesai ('.mb_strlen($transcript).' karakter)',
             ]);
+
+            if ($storedPath !== '') {
+                Storage::disk('local')->delete($storedPath);
+                $meeting->update(['audio_path' => null]);
+            }
         });
     }
 }
