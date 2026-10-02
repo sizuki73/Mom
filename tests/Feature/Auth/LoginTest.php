@@ -83,4 +83,11 @@ class LoginTest extends TestCase
         // Route /admin/users baru ada di Task 3; untuk sekarang cukup bukan 200.
         $this->assertNotSame(200, $response->getStatusCode());
     }
+
+    public function test_guest_direct_access_admin_users_is_redirected_to_login(): void
+    {
+        $response = $this->get('/admin/users');
+
+        $response->assertRedirect('/login');
+    }
 }
