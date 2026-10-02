@@ -60,8 +60,9 @@ class UserManagementTest extends TestCase
 
         $page = $this->get('/admin/users');
         $page->assertOk();
-        $page->assertDontSee('/admin/users/'.$admin->id.'"', false);
-        $page->assertSee('/admin/users/'.$other->id.'"', false);
+        // Tidak ada form hapus untuk akun sendiri (edit tetap boleh)
+        $page->assertDontSee('Hapus pengguna '.$admin->name.'?', false);
+        $page->assertSee('Hapus pengguna '.$other->name.'?', false);
     }
 
     public function test_duplicate_email_rejected(): void
@@ -105,5 +106,83 @@ class UserManagementTest extends TestCase
         $validPatch = $this->patchJson("/admin/users/{$target->id}", ['role' => User::ROLE_USER]);
         $validPatch->assertRedirect('/admin/users');
         $this->assertDatabaseHas('users', ['id' => $target->id, 'role' => 'user']);
+    }
+
+    public function test_action_column_contains_edit_form_for_each_user(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $target = User::factory()->create(['name' => 'Budi Santoso', 'email' => 'budi@local.test']);
+
+        $page = $this->get('/admin/users');
+
+        $page->assertOk()
+            ->assertSee('>Edit<', false)
+            ->assertSee('/admin/users/'.$target->id.'"', false)
+            ->assertSee('value="Budi Santoso"', false)
+            ->assertSee('value="budi@local.test"', false)
+            ->assertSee('name="_method"', false)
+            ->assertSee('value="PATCH"', false);
+
+        // edit form juga tersedia untuk akun sendiri
+        $page->assertSee('/admin/users/'.$admin->id.'"', false);
+    }
+
+    public function test_admin_can_edit_user_profile(): void
+    {
+        $this->actingAsAdmin();
+        $target = User::factory()->create(['role' => User::ROLE_USER]);
+
+        $response = $this->patch("/admin/users/{$target->id}", [
+            'name' => 'Budi Diubah',
+            'email' => 'budi.baru@local.test',
+            'role' => 'admin',
+            'password' => 'sandibaru99',
+        ]);
+
+        $response->assertRedirect('/admin/users');
+        $this->assertDatabaseHas('users', [
+            'id' => $target->id,
+            'name' => 'Budi Diubah',
+            'email' => 'budi.baru@local.test',
+            'role' => 'admin',
+        ]);
+
+        $target->refresh();
+        $this->assertTrue(Hash::check('sandibaru99', $target->password));
+    }
+
+    public function test_edit_with_empty_password_keeps_old_password(): void
+    {
+        $this->actingAsAdmin();
+        $target = User::factory()->create(['password' => 'sandilama123']);
+
+        $response = $this->patch("/admin/users/{$target->id}", [
+            'name' => 'Nama Baru',
+            'email' => $target->email,
+            'role' => 'user',
+            'password' => '',
+        ]);
+
+        $response->assertRedirect('/admin/users');
+        $target->refresh();
+        $this->assertSame('Nama Baru', $target->name);
+        $this->assertTrue(Hash::check('sandilama123', $target->password));
+    }
+
+    public function test_edit_rejects_duplicate_email(): void
+    {
+        $this->actingAsAdmin();
+        $target = User::factory()->create();
+        User::factory()->create(['email' => 'taken@local.test']);
+
+        $response = $this->from('/admin/users')->patch("/admin/users/{$target->id}", [
+            'name' => $target->name,
+            'email' => 'taken@local.test',
+            'role' => 'user',
+        ]);
+
+        $response->assertRedirect('/admin/users');
+        $response->assertSessionHasErrors('email');
+        $this->assertDatabaseMissing('users', ['id' => $target->id, 'email' => 'taken@local.test']);
     }
 }

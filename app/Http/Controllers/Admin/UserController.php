@@ -7,6 +7,7 @@ use App\Http\Requests\StoreUserRequest;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UserController extends Controller
@@ -41,26 +42,38 @@ class UserController extends Controller
     }
 
     /**
-     * Update the role and/or password of the given user.
+     * Update the given user (name, email, role, and/or optional password).
+     * Kosongkan password = sandi lama dipertahankan.
      */
     public function update(Request $request, User $user): RedirectResponse
     {
         $data = $request->validate(
             [
+                'name' => ['sometimes', 'required', 'string', 'max:255'],
+                'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
                 'role' => ['sometimes', 'in:admin,user'],
-                'password' => ['sometimes', 'min:8'],
+                'password' => ['sometimes', 'nullable', 'string', 'min:8'],
             ],
             [
                 'role.in' => 'Peran tidak valid.',
                 'password.min' => 'Kata sandi minimal 8 karakter.',
+                'email.unique' => 'Email sudah digunakan pengguna lain.',
             ],
         );
+
+        if (isset($data['name'])) {
+            $user->name = $data['name'];
+        }
+
+        if (isset($data['email'])) {
+            $user->email = $data['email'];
+        }
 
         if (isset($data['role'])) {
             $user->role = $data['role'];
         }
 
-        if (isset($data['password'])) {
+        if (! empty($data['password'] ?? null)) {
             $user->password = $data['password'];
         }
 

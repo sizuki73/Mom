@@ -98,6 +98,15 @@
             color: var(--red);
         }
         .btn-danger:hover:not(:disabled) { background: var(--red); color: #FBFAF6; }
+        .edit-row td {
+            background: var(--paper);
+            border-bottom: 1px solid var(--line-strong);
+            padding: 16px 14px;
+        }
+        .edit-row .btn { margin-top: 4px; }
+        .col-aksi .btn { margin-left: 6px; }
+        .col-aksi form { display: inline-block; }
+        .col-aksi .hint { display: inline-block; }
     </style>
 </head>
 <body>
@@ -144,16 +153,54 @@
                                 <td>{{ $user->email }}</td>
                                 <td>{{ $user->role === 'admin' ? 'Admin' : 'Pengguna' }}</td>
                                 <td class="col-aksi">
+                                    <button type="button" class="btn btn-sm" onclick="toggleEdit({{ $user->id }})">Edit</button>
                                     @if (auth()->user()->is($user))
                                         <span class="hint" style="margin-top: 0;">Tidak dapat menghapus akun sendiri</span>
                                     @else
                                         <form method="POST" action="{{ route('admin.users.destroy', $user) }}"
-                                              onsubmit="return confirm({{ \Illuminate\Support\Js::from('Hapus pengguna '.$user->name.'?') }});">
+                                              onsubmit="return confirm({{ \Illuminate\Support\Js::from('Hapus pengguna '.$user->name.'?') }});"
+                                              style="display:inline;">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="btn btn-sm btn-danger">Hapus</button>
                                         </form>
                                     @endif
+                                </td>
+                            </tr>
+                            <tr id="edit-{{ $user->id }}" class="edit-row" style="display: none;">
+                                <td colspan="4">
+                                    <form method="POST" action="{{ route('admin.users.update', $user) }}">
+                                        @csrf
+                                        @method('PATCH')
+                                        <div class="field-row">
+                                            <div class="field">
+                                                <label for="edit-name-{{ $user->id }}">Nama</label>
+                                                <input id="edit-name-{{ $user->id }}" type="text" name="name"
+                                                       value="{{ old('name', $user->name) }}" required>
+                                            </div>
+                                            <div class="field">
+                                                <label for="edit-email-{{ $user->id }}">Email</label>
+                                                <input id="edit-email-{{ $user->id }}" type="email" name="email"
+                                                       value="{{ old('email', $user->email) }}" autocomplete="off" required>
+                                            </div>
+                                        </div>
+                                        <div class="field-row">
+                                            <div class="field">
+                                                <label for="edit-password-{{ $user->id }}">Kata Sandi (kosongkan jika tidak diganti)</label>
+                                                <input id="edit-password-{{ $user->id }}" type="password" name="password"
+                                                       autocomplete="new-password" minlength="8">
+                                            </div>
+                                            <div class="field">
+                                                <label for="edit-role-{{ $user->id }}">Peran</label>
+                                                <select id="edit-role-{{ $user->id }}" name="role" required>
+                                                    <option value="user" @selected(old('role', $user->role) === 'user')">Pengguna</option>
+                                                    <option value="admin" @selected(old('role', $user->role) === 'admin')">Admin</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+                                        <button type="button" class="btn btn-ghost" onclick="toggleEdit({{ $user->id }})">Batal</button>
+                                    </form>
                                 </td>
                             </tr>
                         @empty
@@ -197,5 +244,11 @@
             </form>
         </div>
     </div>
+    <script>
+        function toggleEdit(id) {
+            var row = document.getElementById('edit-' + id);
+            row.style.display = row.style.display === 'none' ? '' : 'none';
+        }
+    </script>
 </body>
 </html>
