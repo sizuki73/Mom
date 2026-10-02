@@ -153,6 +153,28 @@ class MeetingPipelineTest extends TestCase
         Queue::assertPushed(TranscribeMeetingAudio::class, 1);
     }
 
+    public function test_status_endpoint_exposes_progress_percent(): void
+    {
+        $user = User::factory()->create();
+
+        $running = Meeting::factory()->for($user)->create([
+            'status' => 'transcribing',
+            'progress_note' => 'Mentranskripsi bagian 3/8…',
+            'progress_percent' => 45,
+        ]);
+
+        $this->actingAs($user)->get("/mom/{$running->id}/status")
+            ->assertOk()
+            ->assertJsonStructure(['status', 'progress_note', 'markdown', 'transcript', 'error_message', 'progress_percent'])
+            ->assertJsonPath('progress_percent', 45);
+
+        $queued = Meeting::factory()->for($user)->create(['status' => 'queued']);
+
+        $this->actingAs($user)->get("/mom/{$queued->id}/status")
+            ->assertOk()
+            ->assertJsonPath('progress_percent', null);
+    }
+
     public function test_pipeline_completes_and_builds_pdf(): void
     {
         Storage::fake('local');

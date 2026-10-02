@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'error_message',
     'progress_note',
+    'progress_percent',
 ])]
 class Meeting extends Model
 {

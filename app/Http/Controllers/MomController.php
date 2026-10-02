@@ -116,6 +116,7 @@ class MomController extends Controller
         return response()->json([
             'status' => $meeting->status,
             'progress_note' => $meeting->progress_note,
+            'progress_percent' => $meeting->progress_percent,
             'markdown' => $meeting->markdown,
             'transcript' => $meeting->transcript,
             'error_message' => $meeting->error_message,
