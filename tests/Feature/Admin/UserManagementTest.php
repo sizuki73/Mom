@@ -108,6 +108,17 @@ class UserManagementTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $target->id, 'role' => 'user']);
     }
 
+    public function test_kelola_pengguna_page_links_to_main_page(): void
+    {
+        $this->actingAsAdmin();
+
+        $page = $this->get('/admin/users');
+
+        $page->assertOk()
+            ->assertSee('href="'.route('mom.index').'"', false)
+            ->assertSee('Halaman Utama', false);
+    }
+
     public function test_action_column_contains_edit_form_for_each_user(): void
     {
         $admin = $this->actingAsAdmin();

@@ -107,12 +107,26 @@
         .col-aksi .btn { margin-left: 6px; }
         .col-aksi form { display: inline-block; }
         .col-aksi .hint { display: inline-block; }
+        .back-link {
+            display: inline-block;
+            font-family: var(--font-body);
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: var(--green-deep);
+            text-decoration: none;
+            margin-left: 12px;
+            vertical-align: middle;
+        }
+        .back-link:hover { text-decoration: underline; }
     </style>
 </head>
 <body>
     <div class="admin-wrap">
         <div class="admin-head">
-            <h2>Kelola Pengguna</h2>
+            <h2>
+                Kelola Pengguna
+                <a class="back-link" href="{{ route('mom.index') }}">← Halaman Utama</a>
+            </h2>
             <p class="sub">Tambah pengguna baru, ubah peran, atau hapus pengguna yang sudah tidak aktif.</p>
         </div>
 
