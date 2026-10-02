@@ -129,6 +129,7 @@ class NineRouterClient
 
     /**
      * Transkripsi audio: POST multipart {base}/audio/transcriptions (response_format=json).
+     * Bahasa dinormalisasi ke ISO 639-1 (id-ID → id) karena upstream menolak kode region.
      */
     public function transcribe(string $filePath, string $model, string $language): string
     {
@@ -138,7 +139,7 @@ class NineRouterClient
             ->attach('file', $contents, basename($filePath))
             ->post("{$this->baseUrl}/audio/transcriptions", [
                 'model' => $model,
-                'language' => $language,
+                'language' => strtolower(explode('-', $language)[0]),
                 'response_format' => 'json',
             ]));
 

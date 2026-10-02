@@ -101,6 +101,33 @@ class NineRouterClientTest extends TestCase
     }
 
     #[Test]
+    public function transcribe_normalizes_region_language_code(): void
+    {
+        $user = $this->userWithSettings();
+
+        $path = tempnam(sys_get_temp_dir(), 'mom-audio-');
+        file_put_contents($path, 'fake-audio-bytes');
+
+        Http::fake(fn () => Http::response(['text' => 'halo']));
+
+        try {
+            NineRouterClient::forUser($user)->transcribe($path, 'whisper-1', 'id-ID');
+        } finally {
+            @unlink($path);
+        }
+
+        Http::assertSent(function (Request $request): bool {
+            $body = $request->body();
+
+            return $request->method() === 'POST'
+                && $request->url() === 'http://localhost:20128/v1/audio/transcriptions'
+                && str_contains($body, 'name="language"')
+                && str_contains($body, 'id')
+                && ! str_contains($body, 'id-ID');
+        });
+    }
+
+    #[Test]
     public function connection_refused_maps_to_friendly_message(): void
     {
         $user = $this->userWithSettings();
