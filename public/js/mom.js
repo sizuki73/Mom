@@ -6,7 +6,7 @@
  * Vendor: marked, DOMPurify, xlsx, mammoth, pdf.js, html2pdf — public/js/vendor/.
  */
 let backendReady = false;        // endpoint backend merespons (probe GET /settings)
-let hasValidConfig = false;      // base_url + api_key + chat_model + stt_model terisi (dari GET /settings)
+let hasValidConfig = false;      // base_url + api_key + chat_model + stt_base_url + stt_api_key + stt_model terisi (dari GET /settings)
 let currentMeetingId = null;     // meeting aktif/terakhir (hasil generate atau transkrip audio)
 let currentMeetingStatus = null; // status server terakhir yang diketahui
 let submittedTranscript = null;  // transkrip yang dikirim saat generate (patokan isi #transkrip)
@@ -320,9 +320,19 @@ const settingsEls = {
   connDot: document.getElementById('connDot'),
   connText: document.getElementById('connText'),
   connRecheck: document.getElementById('connRecheck'),
+  providerChat: document.getElementById('providerChatSetting'),
+  providerStt: document.getElementById('providerSttSetting'),
+  connChatDot: document.getElementById('connChatDot'),
+  connChatText: document.getElementById('connChatText'),
+  connSttDot: document.getElementById('connSttDot'),
+  connSttText: document.getElementById('connSttText'),
+  connProviderHint: document.getElementById('connProviderHint'),
   baseUrl: document.getElementById('baseUrlSetting'),
   apiKey: document.getElementById('apiKeySetting'),
   apiKeyHint: document.getElementById('apiKeyHint'),
+  sttBaseUrl: document.getElementById('sttBaseUrlSetting'),
+  sttApiKey: document.getElementById('sttApiKeySetting'),
+  sttApiKeyHint: document.getElementById('sttApiKeyHint'),
   chatModel: document.getElementById('chatModelSetting'),
   chatModelManual: document.getElementById('chatModelManual'),
   sttModel: document.getElementById('sttModelSetting'),
@@ -335,9 +345,42 @@ function nonEmpty(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-/** Gerbang config AI di sisi klien mengikuti definisi backend (4 field terisi). */
+/** Gerbang config AI di sisi klien mengikuti definisi backend (6 field terisi: dua blok slot). */
 function computeHasValidConfig(data) {
-  return !!(data && nonEmpty(data.base_url) && data.has_key && nonEmpty(data.chat_model) && nonEmpty(data.stt_model));
+  return !!(data && nonEmpty(data.base_url) && data.has_key && nonEmpty(data.chat_model)
+    && nonEmpty(data.stt_base_url) && data.stt_has_key && nonEmpty(data.stt_model));
+}
+
+/** Render select provider dari katalog server; sttOnly → hanya provider yang mendukung audio. */
+function renderProviderOptions(selectEl, providers, currentId, sttOnly) {
+  const list = (providers || []).filter((p) => !sttOnly || p.stt);
+  if (currentId && !list.some((p) => p.id === currentId)) {
+    const meta = (providers || []).find((p) => p.id === currentId);
+    if (meta) list.push({ id: meta.id, label: meta.label + ' (tidak mendukung audio)', stt: meta.stt });
+  }
+  if (!list.length) return;
+  selectEl.innerHTML = '';
+  list.forEach((p) => {
+    const option = document.createElement('option');
+    option.value = p.id;
+    option.textContent = p.label;
+    selectEl.appendChild(option);
+  });
+  if (currentId) selectEl.value = currentId;
+}
+
+/** Tampilkan baris status per slot (dot ok/bad + pesan); show=false menyembunyikan barisnya. */
+function setSlotStatus(slot, ok, message, show) {
+  const dot = slot === 'chat' ? settingsEls.connChatDot : settingsEls.connSttDot;
+  const text = slot === 'chat' ? settingsEls.connChatText : settingsEls.connSttText;
+  dot.className = 'dot ' + (ok ? 'ok' : 'bad');
+  text.textContent = message;
+  if (show !== false) dot.parentElement.style.display = '';
+}
+
+function hideSlotStatus() {
+  settingsEls.connChatDot.parentElement.style.display = 'none';
+  settingsEls.connSttDot.parentElement.style.display = 'none';
 }
 
 /** Isi modal dari payload /settings; server = sumber kebenaran (modal menimpa localStorage). */
@@ -352,6 +395,28 @@ function applyServerSettings(data) {
   } else {
     settingsEls.apiKeyHint.style.display = 'none';
     settingsEls.apiKeyHint.textContent = '';
+  }
+  settingsEls.sttBaseUrl.value = data.stt_base_url || '';
+  settingsEls.sttApiKey.value = '';
+  if (data.stt_has_key) {
+    settingsEls.sttApiKeyHint.style.display = 'block';
+    settingsEls.sttApiKeyHint.textContent = 'API key tersimpan: ' + (data.stt_api_key_masked || 'ya') + ' — biarkan kolom kosong untuk mempertahankannya.';
+  } else {
+    settingsEls.sttApiKeyHint.style.display = 'none';
+    settingsEls.sttApiKeyHint.textContent = '';
+  }
+  if (data.providers && data.providers.length) {
+    renderProviderOptions(settingsEls.providerChat, data.providers, data.provider_chat, false);
+    renderProviderOptions(settingsEls.providerStt, data.providers, data.provider_stt, true);
+    const chatMeta = data.providers.find((p) => p.id === data.provider_chat);
+    if (chatMeta && settingsEls.connProviderHint) {
+      settingsEls.connProviderHint.textContent = 'Provider Chat/MoM aktif: ' + chatMeta.label
+        + ' — Aplikasi tersambung ke layanan AI kompatibel OpenAI memakai Base URL & API Key milik Anda sendiri.'
+        + ' Chat/MoM dan Transkripsi Audio diatur terpisah di bawah; API key disimpan terenkripsi per akun dan tidak pernah ditampilkan kembali utuh.';
+    }
+  }
+  if (data.stt_supported === false) {
+    setSlotStatus('stt', false, 'Provider Transkripsi Audio ini tidak mendukung transkripsi — pilih 9Router, Groq, atau Kustom.');
   }
   settings.tierFull = data.quality_tier_full || settings.tierFull;
   settings.tierQuick = data.quality_tier_quick || settings.tierQuick;
@@ -386,8 +451,9 @@ function currentModelValue(selectEl, manualEl) {
   return manualEl.style.display !== 'none' ? manualEl.value.trim() : selectEl.value;
 }
 
-/** Isi select model; fallback input manual bila daftar kosong/gagal/manual:true. */
-function populateModelControls(selectEl, manualEl, models, current, forceManual) {
+/** Isi select model; fallback input manual bila daftar kosong/gagal/manual:true.
+ *  combos (opsional, slot chat) → optgroup "Combo" di atas "Model lainnya". */
+function populateModelControls(selectEl, manualEl, models, current, forceManual, combos) {
   if (forceManual || !models || !models.length) {
     selectEl.style.display = 'none';
     manualEl.style.display = 'block';
@@ -396,13 +462,27 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual)
   }
   const list = models.slice();
   if (current && list.indexOf(current) === -1) list.unshift(current);
+  const comboIds = (combos || []).filter((id) => list.indexOf(id) !== -1);
+  const restIds = list.filter((id) => comboIds.indexOf(id) === -1);
   selectEl.innerHTML = '';
-  list.forEach((id) => {
+  const appendOption = (parent, id) => {
     const option = document.createElement('option');
     option.value = id;
     option.textContent = id;
-    selectEl.appendChild(option);
-  });
+    parent.appendChild(option);
+  };
+  if (comboIds.length) {
+    const comboGroup = document.createElement('optgroup');
+    comboGroup.label = 'Combo';
+    comboIds.forEach((id) => appendOption(comboGroup, id));
+    selectEl.appendChild(comboGroup);
+    const restGroup = document.createElement('optgroup');
+    restGroup.label = 'Model lainnya';
+    restIds.forEach((id) => appendOption(restGroup, id));
+    selectEl.appendChild(restGroup);
+  } else {
+    list.forEach((id) => appendOption(selectEl, id));
+  }
   if (current) selectEl.value = current;
   selectEl.style.display = '';
   manualEl.style.display = 'none';
@@ -411,8 +491,11 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual)
 /** POST /settings — api_key kosong/tidak dikirim = key lama dipertahankan oleh backend. */
 async function persistSettings() {
   const payload = {
+    provider_chat: settingsEls.providerChat.value,
     base_url: settingsEls.baseUrl.value.trim() || null,
     chat_model: currentModelValue(settingsEls.chatModel, settingsEls.chatModelManual) || null,
+    provider_stt: settingsEls.providerStt.value,
+    stt_base_url: settingsEls.sttBaseUrl.value.trim() || null,
     stt_model: currentModelValue(settingsEls.sttModel, settingsEls.sttModelManual) || null,
     quality_tier_full: settingsEls.tierFull.value,
     quality_tier_quick: settingsEls.tierQuick.value,
@@ -420,6 +503,8 @@ async function persistSettings() {
   };
   const key = settingsEls.apiKey.value.trim();
   if (key) payload.api_key = key;
+  const sttKey = settingsEls.sttApiKey.value.trim();
+  if (sttKey) payload.stt_api_key = sttKey;
 
   const json = await apiFetch('/settings', {
     method: 'POST',
@@ -429,8 +514,19 @@ async function persistSettings() {
 
   applyServerSettings(json.data);
   settingsEls.apiKey.value = '';
+  settingsEls.sttApiKey.value = '';
   refreshConfigGates();
   return json;
+}
+
+/** Ganti provider slot → isi Base URL preset (kustom: biarkan nilai sekarang) lalu simpan. */
+function onProviderChange(slot) {
+  const isStt = slot === 'stt';
+  const providers = (serverSettings && serverSettings.providers) || [];
+  const id = isStt ? settingsEls.providerStt.value : settingsEls.providerChat.value;
+  const meta = providers.find((p) => p.id === id);
+  if (meta && meta.base) (isStt ? settingsEls.sttBaseUrl : settingsEls.baseUrl).value = meta.base;
+  persistSettings();
 }
 
 /** Saat modal dibuka: segarkan settings + ambil daftar model chat & STT. */
@@ -442,12 +538,11 @@ async function loadModelOptions() {
   ]);
 
   if (chat && chat.data) {
-    populateModelControls(settingsEls.chatModel, settingsEls.chatModelManual, chat.data.models, current.chat_model, false);
+    populateModelControls(settingsEls.chatModel, settingsEls.chatModelManual, chat.data.models, current.chat_model, false, chat.data.combos);
   } else {
     populateModelControls(settingsEls.chatModel, settingsEls.chatModelManual, null, current.chat_model, true);
     if (hasValidConfig) {
-      settingsEls.connDot.className = 'dot bad';
-      settingsEls.connText.textContent = (chat && chat.error) || 'Gagal memuat daftar model chat.';
+      setSlotStatus('chat', false, (chat && chat.error) || 'Gagal memuat daftar model chat.');
     }
   }
 
@@ -459,10 +554,14 @@ async function loadModelOptions() {
     current.stt_model,
     sttOk ? !!stt.data.manual : true,
   );
+  if (!sttOk && hasValidConfig && stt && stt.error) {
+    setSlotStatus('stt', false, stt.error);
+  }
 }
 
 async function openSettings() {
   settingsEls.overlay.classList.add('show');
+  hideSlotStatus();
   settingsEls.connDot.className = 'dot pending';
   settingsEls.connText.textContent = 'Memeriksa koneksi…';
   try {
@@ -486,6 +585,9 @@ settingsEls.tierFull.addEventListener('change', () => { settings.tierFull = sett
 settingsEls.tierQuick.addEventListener('change', () => { settings.tierQuick = settingsEls.tierQuick.value; saveSettings(); persistSettings(); });
 settingsEls.recLangSetting.addEventListener('change', () => { settings.recLang = settingsEls.recLangSetting.value; saveSettings(); persistSettings(); });
 settingsEls.baseUrl.addEventListener('change', () => persistSettings());
+settingsEls.providerChat.addEventListener('change', () => onProviderChange('chat'));
+settingsEls.providerStt.addEventListener('change', () => onProviderChange('stt'));
+settingsEls.sttBaseUrl.addEventListener('change', () => persistSettings());
 settingsEls.chatModel.addEventListener('change', () => persistSettings());
 settingsEls.chatModelManual.addEventListener('change', () => persistSettings());
 settingsEls.sttModel.addEventListener('change', () => persistSettings());
@@ -493,13 +595,17 @@ settingsEls.sttModelManual.addEventListener('change', () => persistSettings());
 settingsEls.apiKey.addEventListener('change', () => {
   if (settingsEls.apiKey.value.trim()) persistSettings();
 });
+settingsEls.sttApiKey.addEventListener('change', () => {
+  if (settingsEls.sttApiKey.value.trim()) persistSettings();
+});
 
-/** Periksa Ulang = simpan pengaturan lalu POST /settings/test → dot ok/bad + #connText. */
+/** Periksa Ulang = simpan pengaturan lalu POST /settings/test → dot agregat + dua baris status per slot. */
 settingsEls.connRecheck.addEventListener('click', async () => {
   try {
     await persistSettings();
   } catch (e) {
     if (e.status === 401) return;
+    hideSlotStatus();
     settingsEls.connDot.className = 'dot bad';
     settingsEls.connText.textContent = e.message || 'Gagal menyimpan pengaturan.';
     return;
@@ -510,12 +616,16 @@ settingsEls.connRecheck.addEventListener('click', async () => {
 
   try {
     const json = await apiFetch('/settings/test', { method: 'POST', silent: true });
-    const chatOk = !!(json.data && json.data.chat);
-    const sttOk = !!(json.data && json.data.stt);
+    const data = json.data || {};
+    const chatOk = !!data.chat;
+    const sttOk = !!data.stt;
     settingsEls.connDot.className = 'dot ' + (chatOk && sttOk ? 'ok' : 'bad');
-    settingsEls.connText.textContent = (json.data && json.data.message) || (chatOk && sttOk ? 'Koneksi OK.' : 'Koneksi gagal.');
+    settingsEls.connText.textContent = data.message || (chatOk && sttOk ? 'Koneksi OK.' : 'Koneksi gagal.');
+    setSlotStatus('chat', chatOk, data.chat_message || (chatOk ? 'Chat OK.' : 'Chat gagal.'));
+    setSlotStatus('stt', sttOk, data.stt_message || (sttOk ? 'STT OK.' : 'STT gagal.'));
   } catch (e) {
     if (e.status === 401) return;
+    hideSlotStatus();
     settingsEls.connDot.className = 'dot bad';
     settingsEls.connText.textContent = e.message || 'Koneksi gagal.';
   }
