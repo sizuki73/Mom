@@ -18,6 +18,7 @@ const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).con
 const POLL_MS = 1500;             // interval polling status (brief: 1500 ms)
 const QUEUE_WARN_MS = 5 * 60 * 1000; // queued > 5 menit → notice warn worker
 const POLL_MAX_MS = 10 * 60 * 1000;  // batas aman polling agar tidak berjalan tanpa henti
+const POLL_MAX_LONG_MS = 60 * 60 * 1000;  // batas polling berkas audio besar (chunking server)
 
 const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -609,6 +610,12 @@ const tpBar = (function () {
   function show() { wrap.style.display = 'flex'; }
   function hide() { wrap.style.display = 'none'; }
 
+  /** Pakai persen dari server (mode transcribe): hentikan crawl lalu set nilai. */
+  function drive(n) {
+    stopCrawl();
+    setPct(n);
+  }
+
   /** Crawl +1%/tick mulai dari CRAWL_START, berhenti sendiri di CRAWL_CAP (idempoten). */
   function startCrawl() {
     if (crawlTimer) return;
@@ -627,7 +634,7 @@ const tpBar = (function () {
     hide();
   }
 
-  return { show: show, setPct: setPct, startCrawl: startCrawl, hide: hide, reset: reset };
+  return { show: show, setPct: setPct, startCrawl: startCrawl, drive: drive, hide: hide, reset: reset };
 })();
 
 function buildMeetingFormData() {
@@ -667,6 +674,7 @@ async function generate() {
 
   rawMarkdown = '';
   submittedTranscript = els.transkrip.value;
+  const hasAudio = !!(recEls.audioFile && recEls.audioFile.files && recEls.audioFile.files[0]);
   controller = new AbortController();
   setRunUi('Menyusun MoM…', GENERATING_PLACEHOLDER);
 
@@ -699,7 +707,7 @@ async function generate() {
 
   currentMeetingId = meetingId;
   currentMeetingStatus = null;
-  startPolling(meetingId, 'generate', submittedTranscript);
+  startPolling(meetingId, 'generate', submittedTranscript, hasAudio);
 }
 els.generateBtn.addEventListener('click', generate);
 
@@ -707,9 +715,9 @@ els.generateBtn.addEventListener('click', generate);
 let pollTimer = null;
 let pollRun = null;
 
-function startPolling(id, mode, sentTranscript) {
+function startPolling(id, mode, sentTranscript, hasAudio = false) {
   stopPolling();
-  pollRun = { id, mode, sentTranscript, startedAt: Date.now(), warnedWorker: false, failures: 0 };
+  pollRun = { id, mode, sentTranscript, hasAudio, startedAt: Date.now(), warnedWorker: false, failures: 0 };
   pollTimer = setInterval(pollTick, POLL_MS);
 }
 
@@ -774,7 +782,10 @@ function handlePollStatus(run, st) {
   if (st.status === 'transcribing') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Men transkripsi audio…';
-    if (run.mode === 'transcribe') tpBar.startCrawl();
+    if (run.mode === 'transcribe') {
+      if (typeof st.progress_percent === 'number') { tpBar.drive(st.progress_percent); }
+      else { tpBar.startCrawl(); }
+    }
     if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
     return;
   }
@@ -825,9 +836,11 @@ async function pollTick() {
   const run = pollRun;
   if (!run) return;
 
-  if (Date.now() - run.startedAt > POLL_MAX_MS) {
+  const maxMs = (run.mode === 'transcribe' || run.hasAudio) ? POLL_MAX_LONG_MS : POLL_MAX_MS;
+
+  if (Date.now() - run.startedAt > maxMs) {
     endRun(run, 'Waktu proses habis', 'dot');
-    setNotice('Proses berlangsung terlalu lama (&gt;10 menit). Periksa worker queue lalu coba lagi.', 'warn');
+    setNotice('Proses berlangsung terlalu lama. Periksa worker queue lalu coba lagi.', 'warn');
     return;
   }
 
@@ -889,7 +902,7 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
     tpBar.setPct(TP.QUEUE);
     currentMeetingId = data.meeting_id;
     currentMeetingStatus = null;
-    startPolling(data.meeting_id, 'transcribe', null);
+    startPolling(data.meeting_id, 'transcribe', null, true);
   } catch (e) {
     controller = null;
     tpBar.reset();
