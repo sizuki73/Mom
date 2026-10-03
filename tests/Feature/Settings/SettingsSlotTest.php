@@ -5,7 +5,10 @@ namespace Tests\Feature\Settings;
 use App\Models\AiSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class SettingsSlotTest extends TestCase
@@ -179,5 +182,76 @@ class SettingsSlotTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.provider_stt', 'gemini')
             ->assertJsonPath('data.stt_supported', false);
+    }
+
+    public function test_models_endpoints_use_their_own_slot_credentials(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'base_url' => 'http://chat.local/v1',
+            'api_key' => 'sk-chat-AAAA1111',
+            'stt_base_url' => 'http://audio.local/v1',
+            'stt_api_key' => 'sk-stt-BBBB2222',
+        ])->assertOk();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'm1']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models')->assertOk();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://chat.local/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer sk-chat-AAAA1111'));
+
+        $this->actingAs($user)->getJson('/settings/models/stt')->assertOk();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://audio.local/v1/models/stt'
+            && $request->hasHeader('Authorization', 'Bearer sk-stt-BBBB2222'));
+    }
+
+    public function test_models_returns_combo_ids_and_keeps_plain_list(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [
+            ['id' => 'openai/gpt-oss-120b', 'owned_by' => 'openai'],
+            ['id' => 'hermes-mimo', 'owned_by' => 'combo'],
+            ['id' => 'tokenharbor', 'owned_by' => 'combo'],
+            'legacy-string-id',
+        ]])]);
+
+        $this->actingAs($user)->getJson('/settings/models')
+            ->assertOk()
+            ->assertJsonPath('data.models', ['openai/gpt-oss-120b', 'hermes-mimo', 'tokenharbor', 'legacy-string-id'])
+            ->assertJsonPath('data.combos', ['hermes-mimo', 'tokenharbor']);
+    }
+
+    public function test_models_stt_with_empty_base_returns_connection_error(): void
+    {
+        $user = User::factory()->create();
+
+        // '' via HTTP diubah middleware jadi null (=pertahankan); kosongkan langsung seperti baris legacy.
+        AiSetting::forUser($user)->update(['stt_base_url' => '']);
+
+        $this->actingAs($user)->getJson('/settings/models/stt')
+            ->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Koneksi ke 9Router gagal — periksa Base URL & API Key.');
+    }
+
+    public function test_connection_error_uses_slot_provider_label(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_stt' => 'groq',
+            'stt_base_url' => 'http://audio.local/v1',
+        ])->assertOk();
+
+        Http::fake(fn () => throw new ConnectionException('cURL error 7: Connection refused'));
+
+        $this->actingAs($user)->getJson('/settings/models/stt')
+            ->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
     }
 }

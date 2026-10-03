@@ -14,8 +14,6 @@ use Illuminate\Support\Facades\Http;
 
 class SettingsController extends Controller
 {
-    public const string CONNECTION_ERROR = 'Koneksi ke 9Router gagal — periksa Base URL & API Key.';
-
     /**
      * Pengaturan milik user yang sedang login (dibuat bila belum ada).
      */
@@ -68,49 +66,59 @@ class SettingsController extends Controller
     }
 
     /**
-     * Proxy daftar model chat: GET {base}/models.
+     * Proxy daftar model chat: GET {base}/models — slot chat.
      */
     public function models(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting);
+        $base = $this->base($setting, 'chat');
 
         if ($base === null) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
         }
 
         try {
-            $response = $this->client($setting)->get("{$base}/models");
+            $response = $this->client($setting, 'chat')->get("{$base}/models");
         } catch (ConnectionException) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
         }
 
         if ($response->failed()) {
-            return $this->upstreamError($response->status());
+            return $this->upstreamError($response->status(), ProviderCatalog::labelFor($setting, 'chat'));
+        }
+
+        $entries = $this->modelEntries($response);
+        $ids = array_column($entries, 'id');
+        $combos = [];
+
+        foreach ($entries as $entry) {
+            if ($entry['owned_by'] === 'combo') {
+                $combos[] = $entry['id'];
+            }
         }
 
         return response()->json([
             'success' => true,
-            'data' => ['models' => $this->modelIds($response)],
+            'data' => ['models' => $ids, 'combos' => $combos],
         ]);
     }
 
     /**
-     * Proxy daftar model STT: 404 = endpoint tak tersedia → input manual.
+     * Proxy daftar model STT: slot audio; 404 = endpoint tak tersedia → input manual.
      */
     public function modelsStt(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting);
+        $base = $this->base($setting, 'stt');
 
         if ($base === null) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
         }
 
         try {
-            $response = $this->client($setting)->get("{$base}/models/stt");
+            $response = $this->client($setting, 'stt')->get("{$base}/models/stt");
         } catch (ConnectionException) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
         }
 
         if ($response->status() === 404) {
@@ -121,12 +129,12 @@ class SettingsController extends Controller
         }
 
         if ($response->failed()) {
-            return $this->upstreamError($response->status());
+            return $this->upstreamError($response->status(), ProviderCatalog::labelFor($setting, 'stt'));
         }
 
         return response()->json([
             'success' => true,
-            'data' => ['models' => $this->modelIds($response), 'manual' => false],
+            'data' => ['models' => array_column($this->modelEntries($response), 'id'), 'manual' => false],
         ]);
     }
 
@@ -136,17 +144,17 @@ class SettingsController extends Controller
     public function test(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting);
+        $base = $this->base($setting, 'chat');
 
         if ($base === null) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
         }
 
         try {
             [$chat, $chatMessage] = $this->testChat($setting, $base);
             [$stt, $sttMessage] = $this->testStt($setting, $base);
         } catch (ConnectionException) {
-            return $this->connectionError();
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
         }
 
         return response()->json([
@@ -168,7 +176,7 @@ class SettingsController extends Controller
             return [false, 'Model chat belum dipilih di Pengaturan AI.'];
         }
 
-        $response = $this->client($setting)->post("{$base}/chat/completions", [
+        $response = $this->client($setting, 'chat')->post("{$base}/chat/completions", [
             'model' => $setting->chat_model,
             'messages' => [['role' => 'user', 'content' => 'ping']],
             'max_tokens' => 1,
@@ -184,7 +192,7 @@ class SettingsController extends Controller
      */
     private function testStt(AiSetting $setting, string $base): array
     {
-        $response = $this->client($setting)->get("{$base}/models/stt");
+        $response = $this->client($setting, 'chat')->get("{$base}/models/stt");
 
         if ($response->successful()) {
             return [true, 'STT OK.'];
@@ -197,23 +205,25 @@ class SettingsController extends Controller
         return [false, "STT gagal (HTTP {$response->status()})."];
     }
 
-    private function client(AiSetting $setting): PendingRequest
+    private function client(AiSetting $setting, string $slot): PendingRequest
     {
         $client = Http::timeout(10);
+        $key = $slot === 'stt' ? $setting->stt_api_key : $setting->api_key;
 
-        if ($setting->api_key !== null && $setting->api_key !== '') {
-            $client = $client->withToken($setting->api_key);
+        if ($key !== null && $key !== '') {
+            $client = $client->withToken($key);
         }
 
         return $client;
     }
 
     /**
-     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base_url kosong.
+     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base slot kosong.
      */
-    private function base(AiSetting $setting): ?string
+    private function base(AiSetting $setting, string $slot): ?string
     {
-        $base = rtrim(trim((string) $setting->base_url), '/');
+        $raw = $slot === 'stt' ? $setting->stt_base_url : $setting->base_url;
+        $base = rtrim(trim((string) $raw), '/');
 
         if ($base === '') {
             return null;
@@ -223,9 +233,9 @@ class SettingsController extends Controller
     }
 
     /**
-     * @return list<string>
+     * @return list<array{id: string, owned_by: ?string}>
      */
-    private function modelIds(ClientResponse $response): array
+    private function modelEntries(ClientResponse $response): array
     {
         $payload = $response->json();
         $items = is_array($payload) ? ($payload['data'] ?? $payload['models'] ?? []) : [];
@@ -234,17 +244,20 @@ class SettingsController extends Controller
             return [];
         }
 
-        $ids = [];
+        $entries = [];
 
         foreach ($items as $item) {
             if (is_string($item)) {
-                $ids[] = $item;
+                $entries[] = ['id' => $item, 'owned_by' => null];
             } elseif (is_array($item) && isset($item['id']) && is_string($item['id'])) {
-                $ids[] = $item['id'];
+                $entries[] = [
+                    'id' => $item['id'],
+                    'owned_by' => is_string($item['owned_by'] ?? null) ? $item['owned_by'] : null,
+                ];
             }
         }
 
-        return array_values($ids);
+        return $entries;
     }
 
     /**
@@ -271,19 +284,19 @@ class SettingsController extends Controller
         ];
     }
 
-    private function connectionError(): JsonResponse
+    private function connectionError(string $label): JsonResponse
     {
         return response()->json([
             'success' => false,
-            'message' => self::CONNECTION_ERROR,
+            'message' => ProviderCatalog::connectionMessage($label),
         ]);
     }
 
-    private function upstreamError(int $status): JsonResponse
+    private function upstreamError(int $status, string $label): JsonResponse
     {
         return response()->json([
             'success' => false,
-            'message' => "Permintaan ke 9Router gagal (HTTP {$status}).",
+            'message' => "Permintaan ke {$label} gagal (HTTP {$status}).",
         ]);
     }
 }
