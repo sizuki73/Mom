@@ -22,7 +22,11 @@ class SettingsRequest extends FormRequest
     {
         return [
             'base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'provider_chat' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom'],
             'api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'stt_base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'provider_stt' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom'],
+            'stt_api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'chat_model' => ['sometimes', 'nullable', 'string', 'max:255'],
             'stt_model' => ['sometimes', 'nullable', 'string', 'max:255'],
             'quality_tier_full' => ['sometimes', 'nullable', 'string', 'max:32'],
@@ -38,7 +42,11 @@ class SettingsRequest extends FormRequest
     {
         return [
             'base_url.max' => 'Base URL terlalu panjang.',
+            'stt_base_url.max' => 'Base URL terlalu panjang.',
+            'provider_chat.in' => 'Provider tidak dikenal.',
+            'provider_stt.in' => 'Provider tidak dikenal.',
             'api_key.max' => 'API key terlalu panjang.',
+            'stt_api_key.max' => 'API key terlalu panjang.',
             'chat_model.max' => 'ID model chat terlalu panjang.',
             'stt_model.max' => 'ID model STT terlalu panjang.',
             'quality_tier_full.max' => 'Kualitas AI tidak valid.',

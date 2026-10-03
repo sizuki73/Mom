@@ -91,4 +91,56 @@ class SettingsSlotTest extends TestCase
         $this->assertSame($raw->stt_api_key, $again->stt_api_key);
         $this->assertSame('9router', $again->provider_chat);
     }
+
+    public function test_update_saves_audio_slot_fields(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_chat' => 'gemini',
+            'provider_stt' => 'groq',
+            'stt_base_url' => '  https://api.groq.com/openai/v1  ',
+            'stt_api_key' => 'sk-stt-0001ABCD',
+        ])->assertOk();
+
+        $setting = AiSetting::forUser($user);
+
+        $this->assertSame('gemini', $setting->provider_chat);
+        $this->assertSame('groq', $setting->provider_stt);
+        $this->assertSame('https://api.groq.com/openai/v1', $setting->stt_base_url);
+        $this->assertSame('sk-stt-0001ABCD', $setting->stt_api_key);
+    }
+
+    public function test_update_preserves_audio_key_when_empty_or_null(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'stt_api_key' => 'sk-stt-7777WXYZ',
+        ])->assertOk();
+
+        $this->actingAs($user)->postJson('/settings', ['stt_api_key' => ''])->assertOk();
+        $this->assertSame('sk-stt-7777WXYZ', AiSetting::forUser($user)->stt_api_key);
+
+        $this->actingAs($user)->postJson('/settings', ['stt_api_key' => null])->assertOk();
+        $this->assertSame('sk-stt-7777WXYZ', AiSetting::forUser($user)->stt_api_key);
+    }
+
+    public function test_update_rejects_unknown_provider(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', ['provider_chat' => 'openai'])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.provider_chat.0', 'Provider tidak dikenal.');
+    }
+
+    public function test_audio_base_url_max_500(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', ['stt_base_url' => str_repeat('x', 501)])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.stt_base_url.0', 'Base URL terlalu panjang.');
+    }
 }

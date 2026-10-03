@@ -37,6 +37,8 @@ class SettingsController extends Controller
         $validated = $request->validated();
         $key = $validated['api_key'] ?? null;
         unset($validated['api_key']);
+        $sttKey = $validated['stt_api_key'] ?? null;
+        unset($validated['stt_api_key']);
 
         $data = array_filter($validated, fn ($value) => $value !== null);
 
@@ -44,8 +46,16 @@ class SettingsController extends Controller
             $data['base_url'] = trim($data['base_url']);
         }
 
+        if (isset($data['stt_base_url'])) {
+            $data['stt_base_url'] = trim($data['stt_base_url']);
+        }
+
         if (is_string($key) && trim($key) !== '') {
             $data['api_key'] = trim($key);
+        }
+
+        if (is_string($sttKey) && trim($sttKey) !== '') {
+            $data['stt_api_key'] = trim($sttKey);
         }
 
         $setting->update($data);
