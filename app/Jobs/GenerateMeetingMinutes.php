@@ -59,7 +59,13 @@ class GenerateMeetingMinutes implements ShouldQueue
                     function (int $index, int $total) use ($meeting): void {
                         $meeting->update([
                             'progress_note' => "Mentranskripsi bagian {$index}/{$total}…",
-                            'progress_percent' => min(95, 30 + (int) round(65 * $index / $total)),
+                            'progress_percent' => min(95, 45 + (int) round(50 * $index / $total)),
+                        ]);
+                    },
+                    function (int $percent) use ($meeting): void {
+                        $meeting->update([
+                            'progress_note' => 'Memecah audio menjadi beberapa bagian…',
+                            'progress_percent' => 30 + (int) round($percent * 0.15),
                         ]);
                     },
                 );

@@ -20,12 +20,14 @@ class AudioTranscriber
 
     /**
      * @param  Closure(int, int): void|null  $onProgress  dipanggil sebelum STT segmen ke-$i (1-based)
+     * @param  Closure(int): void|null  $onSegmenting  dipanggil dengan persen 0–100 selama ffmpeg memecah file besar
      */
     public function transcribe(
         NineRouterClient $client,
         string $filePath,
         AiSetting $setting,
         ?Closure $onProgress = null,
+        ?Closure $onSegmenting = null,
     ): string {
         $model = (string) $setting->stt_model;
         $language = (string) ($setting->rec_lang ?: 'id-ID');
@@ -37,7 +39,16 @@ class AudioTranscriber
         $relativeDir = 'tmp/segment-'.uniqid();
 
         try {
-            $segments = $this->segmenter->segment($filePath, Storage::disk('local')->path($relativeDir));
+            if ($onSegmenting !== null) {
+                $onSegmenting(0);
+            }
+
+            $segments = $this->segmenter->segment(
+                $filePath,
+                Storage::disk('local')->path($relativeDir),
+                600,
+                $onSegmenting,
+            );
             $total = count($segments);
             $parts = [];
 

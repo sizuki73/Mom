@@ -133,6 +133,10 @@ class NineRouterClient
      */
     public function transcribe(string $filePath, string $model, string $language): string
     {
+        if (! is_readable($filePath)) {
+            throw new NineRouterException('File audio tidak ditemukan atau tidak terbaca di server — upload ulang file audio.');
+        }
+
         $contents = file_get_contents($filePath);
 
         $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)
@@ -281,12 +285,24 @@ class NineRouterClient
     }
 
     /**
-     * @throws NineRouterException bila HTTP 4xx/5xx
+     * @throws NineRouterException bila HTTP 4xx/5xx (pesan penyebab dalam bahasa Indonesia)
      */
     private function ensureSuccess(ClientResponse $response): void
     {
         if ($response->failed()) {
-            throw new NineRouterException("Permintaan ke 9Router gagal (HTTP {$response->status()}).");
+            $status = $response->status();
+
+            $cause = match (true) {
+                $status === 400, $status === 422 => 'permintaan ditolak — format atau isi data tidak valid',
+                $status === 401, $status === 403 => 'kunci API ditolak — periksa API Key di Pengaturan AI',
+                $status === 404 => 'model atau layanan tidak ditemukan — periksa pengaturan model AI',
+                $status === 413 => 'file terlalu besar untuk dikirim ke layanan AI',
+                $status === 429 => 'batas permintaan tercapai — coba lagi beberapa saat lagi',
+                $status >= 500 => 'layanan AI sedang bermasalah — coba lagi nanti',
+                default => 'layanan AI menolak permintaan',
+            };
+
+            throw new NineRouterException("Permintaan ke 9Router gagal (HTTP {$status}): {$cause}.");
         }
     }
 

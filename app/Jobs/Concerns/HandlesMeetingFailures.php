@@ -61,12 +61,38 @@ trait HandlesMeetingFailures
 
     /**
      * Callback bila job gagal total (percobaan retry habis / exception tak tertangani).
+     * Pesan selalu dalam bahasa Indonesia agar mudah dipahami pengguna.
      */
     public function failed(?Throwable $e): void
     {
         Meeting::query()->whereKey($this->meetingId)->update([
             'status' => 'failed',
-            'error_message' => 'Proses gagal total — coba lagi.',
+            'error_message' => $this->finalFailureMessage($e),
         ]);
+    }
+
+    private function finalFailureMessage(?Throwable $e): string
+    {
+        if ($e === null) {
+            return 'Proses gagal total — coba lagi.';
+        }
+
+        if ($this->isConnectionFailure($e)) {
+            return 'Koneksi ke layanan AI gagal terus-menerus — periksa jaringan, Base URL & API Key, lalu coba lagi.';
+        }
+
+        if (str_contains(strtolower($e->getMessage()), 'timed out')) {
+            return 'Proses melebihi batas waktu 1 jam — audio mungkin terlalu panjang, potong file lalu coba lagi.';
+        }
+
+        if ($e instanceof NineRouterException) {
+            return $e->getMessage();
+        }
+
+        if ($e instanceof \RuntimeException) {
+            return $e->getMessage();
+        }
+
+        return 'Proses gagal total — coba lagi.';
     }
 }

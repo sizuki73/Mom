@@ -333,6 +333,11 @@ class MeetingPipelineTest extends TestCase
             'Permintaan ke 9Router gagal (HTTP 401)',
             (string) $meetingA->error_message,
         );
+        $this->assertStringContainsString(
+            'kunci API ditolak',
+            (string) $meetingA->error_message,
+            'Penyebab error harus ditampilkan dalam bahasa Indonesia.',
+        );
 
         $meetingB = Meeting::factory()->for($user)->create([
             'transcript' => 'Transkrip sudah ada.',
@@ -356,7 +361,7 @@ class MeetingPipelineTest extends TestCase
 
         $this->assertSame('failed', $meetingB->status);
         $this->assertStringContainsString(
-            'Proses gagal total',
+            'Koneksi ke layanan AI gagal terus-menerus',
             (string) $meetingB->error_message,
         );
     }

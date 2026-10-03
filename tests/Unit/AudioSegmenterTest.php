@@ -50,6 +50,43 @@ class AudioSegmenterTest extends TestCase
         );
     }
 
+    public function test_reports_segmentation_progress(): void
+    {
+        if (! $this->ffmpegAvailable()) {
+            $this->markTestSkipped('ffmpeg tidak ada di PATH');
+        }
+
+        $base = sys_get_temp_dir().DIRECTORY_SEPARATOR.'mom-seg-'.uniqid();
+        $outputDir = $base.DIRECTORY_SEPARATOR.'out';
+        mkdir($base, 0755, true);
+
+        $wav = $base.DIRECTORY_SEPARATOR.'input.wav';
+        $this->writeSilentWav($wav, 3600, 8000);
+
+        try {
+            $percents = [];
+
+            $segments = (new AudioSegmenter)->segment($wav, $outputDir, 600, function (int $percent) use (&$percents): void {
+                $percents[] = $percent;
+            });
+
+            $this->assertNotEmpty($segments);
+            $this->assertGreaterThanOrEqual(2, count($percents), 'Callback progres harus terpanggil selama encoding (termasuk akhir 100).');
+            $this->assertSame(100, end($percents), 'Progres terakhir setelah encoding sukses harus 100.');
+
+            $previous = -1;
+
+            foreach ($percents as $percent) {
+                $this->assertGreaterThanOrEqual(0, $percent);
+                $this->assertLessThanOrEqual(100, $percent);
+                $this->assertGreaterThanOrEqual($previous, $percent, 'Progres tidak boleh mundur.');
+                $previous = $percent;
+            }
+        } finally {
+            $this->removeDirectory($base);
+        }
+    }
+
     private function ffmpegAvailable(): bool
     {
         $process = @proc_open(['ffmpeg', '-version'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
