@@ -62,6 +62,9 @@ class ApiSettingsTest extends TestCase
                 ],
             ]);
 
+        // Key slot audio belum bisa dikirim via PUT (validasi field baru → Task 3).
+        AiSetting::forUser($user)->update(['stt_api_key' => 'sk-test-1234ABCD']);
+
         $setting = AiSetting::forUser($user);
         $this->assertSame('sk-test-1234ABCD', $setting->api_key);
         $this->assertTrue($setting->hasValidConfig());

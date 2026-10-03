@@ -137,6 +137,7 @@ class WebWiringTest extends TestCase
 
         AiSetting::forUser($user)->update([
             'api_key' => 'sk-test-1234ABCD',
+            'stt_api_key' => 'sk-test-1234ABCD',
             'chat_model' => 'gpt-4o-mini',
             'stt_model' => 'whisper-1',
         ]);

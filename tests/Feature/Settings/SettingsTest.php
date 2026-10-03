@@ -91,7 +91,7 @@ class SettingsTest extends TestCase
         $setting->update(['api_key' => 'sk-test-1234ABCD']);
         $this->assertFalse($setting->fresh()->hasValidConfig());
 
-        $setting->fresh()->update(['chat_model' => 'gpt-4o-mini', 'stt_model' => 'whisper-1']);
+        $setting->fresh()->update(['chat_model' => 'gpt-4o-mini', 'stt_model' => 'whisper-1', 'stt_api_key' => 'sk-test-1234ABCD']);
         $this->assertTrue($setting->fresh()->hasValidConfig());
 
         $withoutKey = AiSetting::forUser(User::factory()->create());
@@ -177,6 +177,9 @@ class SettingsTest extends TestCase
             'quality_tier_quick' => 'quick',
             'rec_lang' => 'en-US',
         ])->assertOk();
+
+        // Key slot audio belum bisa dikirim via POST (validasi field baru → Task 3).
+        AiSetting::forUser($user)->update(['stt_api_key' => 'sk-test-1234ABCD']);
 
         $this->actingAs($user)->postJson('/settings', [
             'base_url' => null,
