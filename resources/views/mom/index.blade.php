@@ -93,10 +93,6 @@
           <button class="btn btn-ghost btn-sm" id="removeAudioFileBtn" type="button">🗑 Hapus File</button>
         </div>
         <button class="btn btn-ghost btn-sm" id="transcribeAudioBtn" type="button" style="margin-top:8px;">Transkrip File Audio</button>
-        <div class="tp-wrap" id="transcribeProgress" style="display:none;" role="progressbar" aria-label="Progres transkripsi audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div class="tp-track"><div class="tp-fill" id="transcribeFill" style="width:0%;"></div></div>
-          <span class="tp-pct" id="transcribePct">0%</span>
-        </div>
         <p class="hint" id="recNotice"></p>
         <p class="hint">Transkripsi suara diproses oleh mesin speech-to-text bawaan browser (bukan Claude) dan dapat melibatkan layanan pihak ketiga sesuai browser yang digunakan. Hindari merekam informasi yang sangat rahasia bila ini menjadi perhatian, dan selalu periksa ulang hasil transkrip sebelum diproses AI.</p>
       </div>
@@ -127,6 +123,26 @@
     <button class="btn btn-stop" id="stopBtn" style="display:none; margin-top:8px;">Hentikan</button>
 
     <div id="noticeArea"></div>
+  </div>
+
+  <div class="settings-overlay" id="progressOverlay">
+    <div class="settings-modal">
+      <div class="settings-head">
+        <h3 id="progressTitle">Proses Transkripsi Audio</h3>
+        <button class="icon-btn" id="progressClose" type="button" aria-label="Tutup">✕</button>
+      </div>
+      <div class="tp-wrap" id="transcribeProgress" style="display:none;" role="progressbar" aria-label="Progres pemrosesan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="tp-track"><div class="tp-fill" id="transcribeFill" style="width:0%;"></div></div>
+        <span class="tp-pct" id="transcribePct">0%</span>
+      </div>
+      <div class="doc-status" style="margin-top:12px;">
+        <span class="dot" id="progressDot"></span>
+        <span id="progressText">Menunggu antrean worker…</span>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+        <button class="btn btn-ghost btn-sm" id="progressStop" type="button" style="display:none;">Hentikan</button>
+      </div>
+    </div>
   </div>
 
   <div class="panel doc-panel">

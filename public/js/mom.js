@@ -637,6 +637,58 @@ const tpBar = (function () {
   return { show: show, setPct: setPct, startCrawl: startCrawl, drive: drive, hide: hide, reset: reset };
 })();
 
+/* ---------- Modal progres: upload → pecah audio → susun MoM ---------- */
+const tpModal = (function () {
+  const overlay = document.getElementById('progressOverlay');
+  const title = document.getElementById('progressTitle');
+  const dot = document.getElementById('progressDot');
+  const text = document.getElementById('progressText');
+  const stopBtn = document.getElementById('progressStop');
+  const closeBtn = document.getElementById('progressClose');
+  let closeTimer = null;
+
+  function clearTimer() {
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+  }
+
+  /** Selaraskan dot + teks di modal dengan toolbar dokumen (sumber kebenaran). */
+  function sync() {
+    dot.className = els.statusDot.className;
+    text.textContent = els.statusText.textContent;
+  }
+
+  function open(kind) {
+    clearTimer();
+    title.textContent = kind === 'generate' ? 'Proses Penyusunan MoM' : 'Proses Transkripsi Audio';
+    stopBtn.style.display = 'inline-flex';
+    sync();
+    overlay.classList.add('show');
+  }
+
+  function close() {
+    clearTimer();
+    stopBtn.style.display = 'none';
+    overlay.classList.remove('show');
+  }
+
+  /** Akhiri proses: sembunyikan tombol Hentikan, tutup setelah delay (0 = langsung). */
+  function finish(delayMs) {
+    stopBtn.style.display = 'none';
+    clearTimer();
+    closeTimer = setTimeout(close, Math.max(0, delayMs));
+  }
+
+  closeBtn.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  stopBtn.addEventListener('click', () => requestStop());
+
+  const observer = new MutationObserver(sync);
+  observer.observe(els.statusDot, { attributes: true, attributeFilter: ['class'] });
+  observer.observe(els.statusText, { childList: true, characterData: true, subtree: true });
+
+  return { open: open, close: close, finish: finish };
+})();
+
 function buildMeetingFormData() {
   const fd = new FormData();
   const put = (key, value) => { if (value !== null && value !== undefined && value !== '') fd.append(key, value); };
@@ -671,6 +723,9 @@ async function generate() {
     return;
   }
   setNotice('', null);
+  tpBar.reset();
+  tpBar.show();
+  tpModal.open('generate');
 
   rawMarkdown = '';
   submittedTranscript = els.transkrip.value;
@@ -688,6 +743,7 @@ async function generate() {
     meetingId = data && data.meeting_id;
   } catch (e) {
     controller = null;
+    tpModal.close();
     els.statusDot.className = 'dot';
     els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal menyusun MoM';
     els.generateBtn.style.display = 'inline-flex';
@@ -697,6 +753,7 @@ async function generate() {
   controller = null;
 
   if (!meetingId) {
+    tpModal.close();
     els.statusDot.className = 'dot';
     els.statusText.textContent = 'Gagal menyusun MoM';
     els.generateBtn.style.display = 'inline-flex';
@@ -735,11 +792,14 @@ function endRun(run, statusText, dotClass) {
   els.generateBtn.style.display = 'inline-flex';
   els.stopBtn.style.display = 'none';
   controller = null;
-  if (run.mode === 'transcribe') {
+  if (run.mode === 'transcribe' || run.mode === 'generate') {
     if (dotClass.indexOf('done') !== -1) {
+      tpBar.show();
       tpBar.setPct(TP.DONE);
+      tpModal.finish(1800);
     } else {
       tpBar.reset();
+      tpModal.finish(statusText === 'Dihentikan' ? 0 : 1800);
     }
   }
 }
@@ -771,7 +831,10 @@ function handlePollStatus(run, st) {
   if (st.status === 'queued') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Menunggu antrean worker…';
-    if (run.mode === 'transcribe') tpBar.setPct(TP.QUEUE);
+    if (run.mode === 'transcribe' || run.mode === 'generate') {
+      tpBar.show();
+      tpBar.setPct(TP.QUEUE);
+    }
     if (!run.warnedWorker && Date.now() - run.startedAt > QUEUE_WARN_MS) {
       run.warnedWorker = true;
       setNotice('Antrean worker lebih dari 5 menit — jalankan <code>php artisan queue:work</code> agar proses segera berjalan.', 'warn');
@@ -782,7 +845,8 @@ function handlePollStatus(run, st) {
   if (st.status === 'transcribing') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Men transkripsi audio…';
-    if (run.mode === 'transcribe') {
+    if (run.mode === 'transcribe' || run.hasAudio) {
+      tpBar.show();
       if (typeof st.progress_percent === 'number') { tpBar.drive(st.progress_percent); }
       else { tpBar.startCrawl(); }
     }
@@ -793,6 +857,10 @@ function handlePollStatus(run, st) {
   if (st.status === 'generating') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Menyusun MoM…';
+    if (run.mode === 'generate') {
+      tpBar.show();
+      tpBar.startCrawl();
+    }
     if (st.markdown) { rawMarkdown = st.markdown; renderMarkdown(rawMarkdown); }
     if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
     return;
@@ -861,13 +929,14 @@ async function pollTick() {
   handlePollStatus(run, st);
 }
 
-els.stopBtn.addEventListener('click', () => {
+function requestStop() {
   if (pollRun) {
     endRun(pollRun, 'Dihentikan', 'dot');
     return;
   }
   if (controller) controller.abort();
-});
+}
+els.stopBtn.addEventListener('click', requestStop);
 
 /* ---------- Transkrip File Audio (POST /mom/transcribe, polling sampai draft) ---------- */
 els.transcribeAudioBtn.addEventListener('click', async () => {
@@ -891,6 +960,7 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
   setRunUi('Mengunggah audio…', TRANSCRIBING_PLACEHOLDER);
   tpBar.reset();
   tpBar.show();
+  tpModal.open('transcribe');
 
   try {
     const data = await apiUpload('/mom/transcribe', file, {
@@ -906,6 +976,7 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
   } catch (e) {
     controller = null;
     tpBar.reset();
+    tpModal.close();
     els.statusDot.className = 'dot';
     els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal transkripsi';
     els.generateBtn.style.display = 'inline-flex';
