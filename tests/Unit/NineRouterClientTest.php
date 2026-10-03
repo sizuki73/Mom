@@ -173,6 +173,66 @@ class NineRouterClientTest extends TestCase
         });
     }
 
+    #[Test]
+    public function transcribe_uses_stt_slot_credentials(): void
+    {
+        $user = $this->userWithSettings([
+            'stt_base_url' => 'http://audio.local/v1',
+            'stt_api_key' => 'sk-stt-9999XYZZ',
+        ]);
+
+        $path = tempnam(sys_get_temp_dir(), 'mom-audio-');
+        file_put_contents($path, 'fake-audio-bytes');
+
+        Http::fake(fn () => Http::response(['text' => 'halo']));
+
+        try {
+            NineRouterClient::forUser($user)->transcribe($path, 'whisper-1', 'id');
+        } finally {
+            @unlink($path);
+        }
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && $request->url() === 'http://audio.local/v1/audio/transcriptions'
+            && $request->hasHeader('Authorization', 'Bearer sk-stt-9999XYZZ'));
+
+        NineRouterClient::forUser($user)->listModels();
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
+            && $request->url() === 'http://localhost:20128/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer sk-test-1234ABCD'));
+    }
+
+    #[Test]
+    public function connection_error_uses_stt_provider_label(): void
+    {
+        $user = $this->userWithSettings([
+            'provider_stt' => 'groq',
+            'stt_base_url' => 'http://audio.local/v1',
+            'stt_api_key' => 'sk-stt-9999XYZZ',
+        ]);
+
+        $path = tempnam(sys_get_temp_dir(), 'mom-audio-');
+        file_put_contents($path, 'fake-audio-bytes');
+
+        Http::fake(fn () => throw new ConnectException(
+            'cURL error 7: Connection refused',
+            new PsrRequest('POST', 'http://audio.local/v1/audio/transcriptions'),
+        ));
+
+        try {
+            NineRouterClient::forUser($user)->transcribe($path, 'whisper-1', 'id');
+            $this->fail('NineRouterException tidak dilempar.');
+        } catch (NineRouterException $e) {
+            $this->assertSame(
+                'Koneksi ke Groq gagal — periksa Base URL & API Key.',
+                $e->getMessage(),
+            );
+        } finally {
+            @unlink($path);
+        }
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */

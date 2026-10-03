@@ -14,18 +14,29 @@ use Illuminate\Support\Facades\Http;
 
 class NineRouterClient
 {
-    public const string CONNECTION_ERROR = 'Koneksi ke 9Router gagal — periksa Base URL & API Key.';
-
     private const int CHAT_TIMEOUT = 120;
 
     private const int MODEL_TIMEOUT = 10;
 
     private string $baseUrl;
 
+    private string $sttBaseUrl;
+
+    private string $chatLabel;
+
+    private string $sttLabel;
+
     private function __construct(private readonly AiSetting $setting)
     {
         $base = rtrim(trim((string) $setting->base_url), '/');
         $this->baseUrl = str_ends_with($base, '/v1') ? $base : "{$base}/v1";
+
+        $sttRaw = trim((string) ($setting->stt_base_url ?? ''));
+        $sttBase = rtrim($sttRaw === '' ? $base : $sttRaw, '/');
+        $this->sttBaseUrl = str_ends_with($sttBase, '/v1') ? $sttBase : "{$sttBase}/v1";
+
+        $this->chatLabel = ProviderCatalog::labelFor($setting, 'chat');
+        $this->sttLabel = ProviderCatalog::labelFor($setting, 'stt');
     }
 
     /**
@@ -51,9 +62,9 @@ class NineRouterClient
      */
     public function listModels(): array
     {
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models"));
+        $response = $this->send($this->chatLabel, fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT, 'chat')->get("{$this->baseUrl}/models"));
 
-        $this->ensureSuccess($response);
+        $this->ensureSuccess($response, $this->chatLabel);
 
         return $this->modelIds($response);
     }
@@ -65,13 +76,13 @@ class NineRouterClient
      */
     public function listSttModels(): array
     {
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models/stt"));
+        $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT, 'stt')->get("{$this->sttBaseUrl}/models/stt"));
 
         if ($response->status() === 404) {
             return [];
         }
 
-        $this->ensureSuccess($response);
+        $this->ensureSuccess($response, $this->sttLabel);
 
         return $this->modelIds($response);
     }
@@ -118,11 +129,11 @@ class NineRouterClient
             $payload['max_tokens'] = (int) $opts['max_tokens'];
         }
 
-        $response = $this->send(fn (): ClientResponse => $this->pending($timeoutSeconds ?? self::CHAT_TIMEOUT)
+        $response = $this->send($this->chatLabel, fn (): ClientResponse => $this->pending($timeoutSeconds ?? self::CHAT_TIMEOUT, 'chat')
             ->withOptions(['stream' => true])
             ->post("{$this->baseUrl}/chat/completions", $payload));
 
-        $this->ensureSuccess($response);
+        $this->ensureSuccess($response, $this->chatLabel);
 
         return $this->consumeSse($response, $onDelta);
     }
@@ -139,15 +150,15 @@ class NineRouterClient
 
         $contents = file_get_contents($filePath);
 
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)
+        $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'stt')
             ->attach('file', $contents, basename($filePath))
-            ->post("{$this->baseUrl}/audio/transcriptions", [
+            ->post("{$this->sttBaseUrl}/audio/transcriptions", [
                 'model' => $model,
                 'language' => strtolower(explode('-', $language)[0]),
                 'response_format' => 'json',
             ]));
 
-        $this->ensureSuccess($response);
+        $this->ensureSuccess($response, $this->sttLabel);
 
         $text = $response->json('text');
 
@@ -232,7 +243,7 @@ class NineRouterClient
             return [false, 'Model chat belum dipilih di Pengaturan AI.'];
         }
 
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT)->post("{$this->baseUrl}/chat/completions", [
+        $response = $this->send($this->chatLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'chat')->post("{$this->baseUrl}/chat/completions", [
             'model' => $model,
             'messages' => [['role' => 'user', 'content' => 'ping']],
             'max_tokens' => 1,
@@ -250,7 +261,7 @@ class NineRouterClient
      */
     private function testStt(): array
     {
-        $response = $this->send(fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT)->get("{$this->baseUrl}/models/stt"));
+        $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT, 'stt')->get("{$this->sttBaseUrl}/models/stt"));
 
         if ($response->successful()) {
             return [true, 'STT OK.'];
@@ -263,31 +274,35 @@ class NineRouterClient
         return [false, "STT gagal (HTTP {$response->status()})."];
     }
 
-    private function pending(int $timeout): PendingRequest
+    private function pending(int $timeout, string $slot): PendingRequest
     {
-        return Http::timeout($timeout)->withToken((string) $this->setting->api_key);
+        $key = $slot === 'stt'
+            ? (string) ($this->setting->stt_api_key ?? '')
+            : (string) $this->setting->api_key;
+
+        return Http::timeout($timeout)->withToken($key);
     }
 
     /**
-     * Jalankan request; ConnectException (Guzzle / Illuminate) → pesan ramah.
+     * Jalankan request; ConnectException (Guzzle / Illuminate) → pesan ramah berlabel slot.
      *
      * @param  callable(): ClientResponse  $callback
      *
      * @throws NineRouterException
      */
-    private function send(callable $callback): ClientResponse
+    private function send(string $label, callable $callback): ClientResponse
     {
         try {
             return $callback();
         } catch (GuzzleConnectException|ConnectionException $e) {
-            throw new NineRouterException(self::CONNECTION_ERROR, 0, $e);
+            throw new NineRouterException(ProviderCatalog::connectionMessage($label), 0, $e);
         }
     }
 
     /**
      * @throws NineRouterException bila HTTP 4xx/5xx (pesan penyebab dalam bahasa Indonesia)
      */
-    private function ensureSuccess(ClientResponse $response): void
+    private function ensureSuccess(ClientResponse $response, string $label): void
     {
         if ($response->failed()) {
             $status = $response->status();
@@ -302,7 +317,7 @@ class NineRouterClient
                 default => 'layanan AI menolak permintaan',
             };
 
-            throw new NineRouterException("Permintaan ke 9Router gagal (HTTP {$status}): {$cause}.");
+            throw new NineRouterException("Permintaan ke {$label} gagal (HTTP {$status}): {$cause}.");
         }
     }
 

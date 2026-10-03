@@ -4,7 +4,6 @@ namespace App\Jobs\Concerns;
 
 use App\Exceptions\NineRouterException;
 use App\Models\Meeting;
-use App\Services\NineRouterClient;
 use Closure;
 use GuzzleHttp\Exception\ConnectException as GuzzleConnectException;
 use Illuminate\Http\Client\ConnectionException;
@@ -43,10 +42,14 @@ trait HandlesMeetingFailures
 
     /**
      * Exception koneksi (termasuk yang sudah dibungkus NineRouterClient).
+     * Pesan koneksi memakai pola `Koneksi ke {label} gagal — periksa Base URL & API Key.`
+     * sehingga cocok untuk label provider apa pun.
      */
     protected function isConnectionFailure(Throwable $exception): bool
     {
-        if ($exception->getMessage() === NineRouterClient::CONNECTION_ERROR) {
+        $message = $exception->getMessage();
+
+        if (str_starts_with($message, 'Koneksi ke ') && str_ends_with($message, 'periksa Base URL & API Key.')) {
             return true;
         }
 
