@@ -316,4 +316,19 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('success', false)
             ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
     }
+
+    public function test_settings_modal_contains_slot_fields(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/mom')
+            ->assertOk()
+            ->assertSee('id="providerChatSetting"', false)
+            ->assertSee('id="providerSttSetting"', false)
+            ->assertSee('id="sttBaseUrlSetting"', false)
+            ->assertSee('id="sttApiKeySetting"', false)
+            ->assertSee('id="connChatDot"', false)
+            ->assertSee('id="connSttDot"', false)
+            ->assertSee('id="connProviderHint"', false);
+    }
 }

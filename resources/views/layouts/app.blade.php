@@ -84,18 +84,37 @@
         <span id="connText">Memeriksa koneksi…</span>
         <button class="btn btn-ghost btn-sm" id="connRecheck" type="button" style="margin-left:auto;">Periksa Ulang</button>
       </div>
-      <p class="hint">Aplikasi ini tersambung ke 9Router (kompatibel OpenAI) memakai Base URL &amp; API Key milik Anda sendiri. Model chat dan speech-to-text dipilih pada pengaturan di bawah; API key disimpan terenkripsi per akun dan tidak pernah ditampilkan kembali utuh.</p>
+      <div class="conn-row" style="display:none;">
+        <span class="dot" id="connChatDot"></span>
+        <span id="connChatText">Chat / MoM belum diperiksa.</span>
+      </div>
+      <div class="conn-row" style="display:none;">
+        <span class="dot" id="connSttDot"></span>
+        <span id="connSttText">Transkripsi belum diperiksa.</span>
+      </div>
+      <p class="hint" id="connProviderHint">Aplikasi tersambung ke layanan AI kompatibel OpenAI memakai Base URL &amp; API Key milik Anda sendiri. Provider Chat/MoM dan Transkripsi Audio diatur terpisah di bawah; API key disimpan terenkripsi per akun dan tidak pernah ditampilkan kembali utuh.</p>
       <p class="hint"><strong>Privasi:</strong> Riwayat MoM Anda bersifat pribadi untuk akun yang sedang login ini. Pengguna lain yang membuka aplikasi ini dengan akun berbeda tidak dapat melihat riwayat Anda, dan Anda tidak dapat melihat riwayat mereka — dijamin langsung oleh sistem, bukan hanya oleh aplikasi ini.</p>
     </div>
 
     <div class="settings-section">
-      <label class="settings-label" for="baseUrlSetting">Base URL 9Router</label>
+      <label class="settings-label" for="providerChatSetting">Chat / MoM — Provider</label>
+      <select id="providerChatSetting" class="rec-select settings-select">
+        <option value="9router">9Router</option>
+        <option value="groq">Groq</option>
+        <option value="gemini">Gemini</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="kustom">Kustom</option>
+      </select>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="baseUrlSetting">Base URL</label>
       <input type="text" id="baseUrlSetting" placeholder="http://localhost:20128/v1" autocomplete="off" spellcheck="false">
     </div>
 
     <div class="settings-section">
       <label class="settings-label" for="apiKeySetting">API Key</label>
-      <input type="password" id="apiKeySetting" placeholder="tempel API key 9Router di sini" autocomplete="off" spellcheck="false">
+      <input type="password" id="apiKeySetting" placeholder="tempel API key di sini" autocomplete="off" spellcheck="false">
       <p class="hint" id="apiKeyHint" style="display:none;"></p>
     </div>
 
@@ -103,6 +122,26 @@
       <label class="settings-label" for="chatModelSetting">Model Chat</label>
       <select id="chatModelSetting" class="rec-select settings-select"></select>
       <input type="text" id="chatModelManual" placeholder="ID model chat, mis. gpt-4o-mini" autocomplete="off" style="display:none;">
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="providerSttSetting">Transkripsi Audio — Provider</label>
+      <select id="providerSttSetting" class="rec-select settings-select">
+        <option value="9router">9Router</option>
+        <option value="groq">Groq</option>
+        <option value="kustom">Kustom</option>
+      </select>
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="sttBaseUrlSetting">Base URL</label>
+      <input type="text" id="sttBaseUrlSetting" placeholder="http://localhost:20128/v1" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="settings-section">
+      <label class="settings-label" for="sttApiKeySetting">API Key</label>
+      <input type="password" id="sttApiKeySetting" placeholder="tempel API key di sini" autocomplete="off" spellcheck="false">
+      <p class="hint" id="sttApiKeyHint" style="display:none;"></p>
     </div>
 
     <div class="settings-section">
