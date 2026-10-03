@@ -254,4 +254,66 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('success', false)
             ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
     }
+
+    public function test_connection_checks_each_slot_against_its_own_base(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'base_url' => 'http://chat.local/v1',
+            'api_key' => 'sk-chat-AAAA1111',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_base_url' => 'http://audio.local/v1',
+            'stt_api_key' => 'sk-stt-BBBB2222',
+        ])->assertOk();
+
+        Http::fake(function ($request) {
+            if (str_starts_with($request->url(), 'http://audio.local/')) {
+                return Http::response(['error' => 'unauthorized'], 401);
+            }
+
+            return Http::response(['choices' => []]);
+        });
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('data.chat', true)
+            ->assertJsonPath('data.stt', false)
+            ->assertJsonPath('data.chat_message', 'Chat OK.')
+            ->assertJsonPath('data.stt_message', 'STT gagal (HTTP 401).')
+            ->assertJsonPath('data.message', 'Chat OK. STT gagal (HTTP 401).');
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && $request->url() === 'http://chat.local/v1/chat/completions'
+            && $request->hasHeader('Authorization', 'Bearer sk-chat-AAAA1111'));
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
+            && $request->url() === 'http://audio.local/v1/models/stt'
+            && $request->hasHeader('Authorization', 'Bearer sk-stt-BBBB2222'));
+    }
+
+    public function test_connection_error_uses_failing_slot_label(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_stt' => 'groq',
+            'chat_model' => 'gpt-4o-mini',
+            'stt_base_url' => 'http://audio.local/v1',
+            'stt_api_key' => 'sk-stt-BBBB2222',
+        ])->assertOk();
+
+        Http::fake(function ($request) {
+            if (str_starts_with($request->url(), 'http://audio.local/')) {
+                throw new ConnectionException('cURL error 7: Connection refused');
+            }
+
+            return Http::response(['choices' => []]);
+        });
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
+    }
 }

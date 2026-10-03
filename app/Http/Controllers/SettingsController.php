@@ -139,22 +139,36 @@ class SettingsController extends Controller
     }
 
     /**
-     * Tes koneksi: completion 1 token (chat) + endpoint model STT.
+     * Tes koneksi per slot: completion 1 token (chat) + endpoint model STT (audio).
+     * Gagal HTTP per-check → bool + pesan per slot; error koneksi / base kosong →
+     * success:false dengan label provider slot yang gagal.
      */
     public function test(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting, 'chat');
 
-        if ($base === null) {
+        $chatBase = $this->base($setting, 'chat');
+
+        if ($chatBase === null) {
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+        }
+
+        $sttBase = $this->base($setting, 'stt');
+
+        if ($sttBase === null) {
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
+        }
+
+        try {
+            [$chat, $chatMessage] = $this->testChat($setting, $chatBase);
+        } catch (ConnectionException) {
             return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
         }
 
         try {
-            [$chat, $chatMessage] = $this->testChat($setting, $base);
-            [$stt, $sttMessage] = $this->testStt($setting, $base);
+            [$stt, $sttMessage] = $this->testStt($setting, $sttBase);
         } catch (ConnectionException) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
         }
 
         return response()->json([
@@ -162,6 +176,8 @@ class SettingsController extends Controller
             'data' => [
                 'chat' => $chat,
                 'stt' => $stt,
+                'chat_message' => $chatMessage,
+                'stt_message' => $sttMessage,
                 'message' => trim("{$chatMessage} {$sttMessage}"),
             ],
         ]);
@@ -192,7 +208,7 @@ class SettingsController extends Controller
      */
     private function testStt(AiSetting $setting, string $base): array
     {
-        $response = $this->client($setting, 'chat')->get("{$base}/models/stt");
+        $response = $this->client($setting, 'stt')->get("{$base}/models/stt");
 
         if ($response->successful()) {
             return [true, 'STT OK.'];
