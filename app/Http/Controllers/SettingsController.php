@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\SettingsRequest;
 use App\Models\AiSetting;
+use App\Services\ProviderCatalog;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response as ClientResponse;
@@ -247,19 +248,26 @@ class SettingsController extends Controller
     }
 
     /**
-     * @return array{base_url: ?string, chat_model: ?string, stt_model: ?string, quality_tier_full: ?string, quality_tier_quick: ?string, rec_lang: ?string, has_key: bool, api_key_masked: ?string}
+     * @return array{provider_chat: ?string, base_url: ?string, has_key: bool, api_key_masked: ?string, chat_model: ?string, provider_stt: ?string, stt_base_url: ?string, stt_has_key: bool, stt_api_key_masked: ?string, stt_model: ?string, stt_supported: bool, quality_tier_full: ?string, quality_tier_quick: ?string, rec_lang: ?string, providers: array<int, array{id: string, label: string, base: string, stt: bool}>}
      */
     private function payload(AiSetting $setting): array
     {
         return [
+            'provider_chat' => $setting->provider_chat,
             'base_url' => $setting->base_url,
             'chat_model' => $setting->chat_model,
+            'provider_stt' => $setting->provider_stt,
+            'stt_base_url' => $setting->stt_base_url,
             'stt_model' => $setting->stt_model,
             'quality_tier_full' => $setting->quality_tier_full,
             'quality_tier_quick' => $setting->quality_tier_quick,
             'rec_lang' => $setting->rec_lang,
             'has_key' => $setting->api_key !== null && $setting->api_key !== '',
             'api_key_masked' => $setting->maskedKey(),
+            'stt_has_key' => $setting->stt_api_key !== null && $setting->stt_api_key !== '',
+            'stt_api_key_masked' => $setting->maskedSttKey(),
+            'stt_supported' => ProviderCatalog::supportsStt((string) $setting->provider_stt),
+            'providers' => ProviderCatalog::all(),
         ];
     }
 

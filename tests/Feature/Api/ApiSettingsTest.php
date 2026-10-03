@@ -57,8 +57,10 @@ class ApiSettingsTest extends TestCase
                 'success',
                 'message',
                 'data' => [
-                    'base_url', 'chat_model', 'stt_model', 'quality_tier_full',
+                    'provider_chat', 'base_url', 'chat_model', 'quality_tier_full',
                     'quality_tier_quick', 'rec_lang', 'has_key', 'api_key_masked',
+                    'provider_stt', 'stt_base_url', 'stt_model', 'stt_has_key',
+                    'stt_api_key_masked', 'stt_supported', 'providers',
                 ],
             ]);
 

@@ -143,4 +143,41 @@ class SettingsSlotTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('errors.stt_base_url.0', 'Base URL terlalu panjang.');
     }
+
+    public function test_show_returns_both_slots_and_catalog(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_chat' => 'gemini',
+            'provider_stt' => 'groq',
+            'stt_base_url' => 'https://api.groq.com/openai/v1',
+            'stt_api_key' => 'sk-stt-5678EFGH',
+        ])->assertOk();
+
+        $this->actingAs($user)->getJson('/settings')
+            ->assertOk()
+            ->assertJsonPath('data.provider_chat', 'gemini')
+            ->assertJsonPath('data.provider_stt', 'groq')
+            ->assertJsonPath('data.stt_base_url', 'https://api.groq.com/openai/v1')
+            ->assertJsonPath('data.stt_has_key', true)
+            ->assertJsonPath('data.stt_api_key_masked', 'sk-…EFGH')
+            ->assertJsonPath('data.stt_supported', true)
+            ->assertJsonPath('data.providers.0.id', '9router')
+            ->assertJsonPath('data.providers.0.label', '9Router')
+            ->assertJsonPath('data.providers.4.id', 'kustom')
+            ->assertJsonMissingPath('data.stt_api_key');
+    }
+
+    public function test_stt_supported_false_when_audio_provider_unsupported(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', ['provider_stt' => 'gemini'])->assertOk();
+
+        $this->actingAs($user)->getJson('/settings')
+            ->assertOk()
+            ->assertJsonPath('data.provider_stt', 'gemini')
+            ->assertJsonPath('data.stt_supported', false);
+    }
 }
