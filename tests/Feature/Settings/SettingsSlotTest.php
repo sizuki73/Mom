@@ -302,6 +302,79 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('errors.base_url.0', 'Base URL terlalu panjang.');
     }
 
+    public function test_models_stt_endpoint_strategy_uses_models_stt(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'whisper-large-v3']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('http://localhost:20128/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['whisper-large-v3'])
+            ->assertJsonPath('data.manual', false);
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://localhost:20128/v1/models/stt');
+    }
+
+    public function test_models_stt_keyword_strategy_filters_audio_ids(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [
+            ['id' => 'whisper-large-v3-turbo'],
+            ['id' => 'distil-whisper-large-v3-en'],
+            ['id' => 'openai/gpt-4o-transcribe'],
+            ['id' => 'playai-tts'],
+            ['id' => 'gpt-4o-mini'],
+        ]])]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://api.groq.com/openai/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['whisper-large-v3-turbo', 'distil-whisper-large-v3-en', 'openai/gpt-4o-transcribe'])
+            ->assertJsonPath('data.manual', false);
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.groq.com/openai/v1/models');
+    }
+
+    public function test_models_stt_none_strategy_returns_unsupported_without_upstream_call(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake();
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://openrouter.ai/api/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', [])
+            ->assertJsonPath('data.manual', true)
+            ->assertJsonPath('data.unsupported', true);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_models_stt_probe_404_returns_manual(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response('not found', 404)]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('http://router.local/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', [])
+            ->assertJsonPath('data.manual', true)
+            ->assertJsonMissingPath('data.unsupported');
+    }
+
+    public function test_models_stt_probe_405_returns_manual(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response('method not allowed', 405)]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('http://router.local/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.manual', true);
+    }
+
     public function test_models_stt_with_empty_base_returns_connection_error(): void
     {
         $user = User::factory()->create();

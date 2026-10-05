@@ -129,37 +129,76 @@ class SettingsController extends Controller
     }
 
     /**
-     * Proxy daftar model STT: slot audio; 404 = endpoint tak tersedia → input manual.
+     * Proxy daftar model STT: slot audio, mengikuti strategi kemampuan provider
+     * (dari Base URL yang benar-benar dipanggil). Parameter form opsional
+     * base_url/api_key menimpa config tersimpan.
      */
     public function modelsStt(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting, 'stt');
+
+        $creds = $request->validate(
+            [
+                'base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
+                'api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            ],
+            [
+                'base_url.max' => 'Base URL terlalu panjang.',
+                'api_key.max' => 'API key terlalu panjang.',
+            ],
+        );
+
+        $baseParam = $this->nonEmptyParam($creds['base_url'] ?? null);
+        $key = $this->nonEmptyParam($creds['api_key'] ?? null) ?? $setting->stt_api_key;
+        $base = $this->baseFromRaw($baseParam ?? $setting->stt_base_url);
+
+        $label = $baseParam !== null
+            ? ProviderCatalog::label(ProviderCatalog::detect($baseParam))
+            : ProviderCatalog::labelFor($setting, 'stt');
 
         if ($base === null) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
+            return $this->connectionError($label);
         }
 
-        try {
-            $response = $this->client($setting, 'stt')->get("{$base}/models/stt");
-        } catch (ConnectionException) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
-        }
+        $strategy = ProviderCatalog::sttStrategy(ProviderCatalog::detect($base));
 
-        if ($response->status() === 404) {
+        if ($strategy === 'none') {
             return response()->json([
                 'success' => true,
-                'data' => ['models' => [], 'manual' => true],
+                'data' => ['models' => [], 'manual' => true, 'unsupported' => true],
             ]);
         }
 
+        $path = $strategy === 'keyword' ? "{$base}/models" : "{$base}/models/stt";
+
+        try {
+            $response = $this->clientWithKey($key)->get($path);
+        } catch (ConnectionException) {
+            return $this->connectionError($label);
+        }
+
+        if ($strategy === 'endpoint' || $strategy === 'probe') {
+            if ($response->status() === 404 || $response->status() === 405) {
+                return response()->json([
+                    'success' => true,
+                    'data' => ['models' => [], 'manual' => true],
+                ]);
+            }
+        }
+
         if ($response->failed()) {
-            return $this->upstreamError($response->status(), ProviderCatalog::labelFor($setting, 'stt'));
+            return $this->upstreamError($response->status(), $label);
+        }
+
+        $ids = array_column($this->modelEntries($response), 'id');
+
+        if ($strategy === 'keyword') {
+            $ids = array_values(array_filter($ids, fn (string $id) => ProviderCatalog::isTranscription($id)));
         }
 
         return response()->json([
             'success' => true,
-            'data' => ['models' => array_column($this->modelEntries($response), 'id'), 'manual' => false],
+            'data' => ['models' => $ids, 'manual' => false],
         ]);
     }
 
