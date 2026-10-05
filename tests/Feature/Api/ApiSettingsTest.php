@@ -76,17 +76,17 @@ class ApiSettingsTest extends TestCase
         $this->getJson('/api/v1/settings/models')
             ->assertOk()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Koneksi ke 9Router gagal — periksa Base URL & API Key.');
+            ->assertJsonPath('message', 'Koneksi ke OpenRouter gagal — periksa Base URL & API Key.');
 
         $this->postJson('/api/v1/settings/test')
             ->assertOk()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Koneksi ke 9Router gagal — periksa Base URL & API Key.');
+            ->assertJsonPath('message', 'Koneksi ke OpenRouter gagal — periksa Base URL & API Key.');
 
         $this->getJson('/api/v1/settings/models/stt')
             ->assertOk()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Koneksi ke 9Router gagal — periksa Base URL & API Key.');
+            ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
     }
 
     public function test_settings_response_contains_masked_key_only(): void

@@ -54,10 +54,10 @@ class AiSetting extends Model
         return static::query()->firstOrCreate(
             ['user_id' => $user->id],
             [
-                'base_url' => self::DEFAULT_BASE_URL,
-                'provider_chat' => '9router',
-                'stt_base_url' => self::DEFAULT_BASE_URL,
-                'provider_stt' => '9router',
+                'base_url' => ProviderCatalog::PROVIDERS['openrouter']['base'],
+                'provider_chat' => 'openrouter',
+                'stt_base_url' => ProviderCatalog::PROVIDERS['groq']['base'],
+                'provider_stt' => 'groq',
                 'quality_tier_full' => 'complex',
                 'quality_tier_quick' => 'quick',
                 'rec_lang' => 'id-ID',

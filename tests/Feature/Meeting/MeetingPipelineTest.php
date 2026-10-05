@@ -471,6 +471,7 @@ class MeetingPipelineTest extends TestCase
         $user = User::factory()->create();
 
         AiSetting::forUser($user)->update([
+            'provider_chat' => '9router',
             'api_key' => 'sk-test-1234ABCD',
             'stt_api_key' => 'sk-test-1234ABCD',
             'chat_model' => 'gpt-4o-mini',

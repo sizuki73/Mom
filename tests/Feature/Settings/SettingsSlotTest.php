@@ -19,9 +19,10 @@ class SettingsSlotTest extends TestCase
     {
         $setting = AiSetting::forUser(User::factory()->create());
 
-        $this->assertSame(AiSetting::DEFAULT_BASE_URL, $setting->stt_base_url);
-        $this->assertSame('9router', $setting->provider_chat);
-        $this->assertSame('9router', $setting->provider_stt);
+        $this->assertSame('https://openrouter.ai/api/v1', $setting->base_url);
+        $this->assertSame('openrouter', $setting->provider_chat);
+        $this->assertSame('https://api.groq.com/openai/v1', $setting->stt_base_url);
+        $this->assertSame('groq', $setting->provider_stt);
         $this->assertFalse($setting->hasValidConfig());
     }
 
@@ -80,8 +81,8 @@ class SettingsSlotTest extends TestCase
 
         $this->assertSame($raw->base_url, $raw->stt_base_url);
         $this->assertSame($raw->api_key, $raw->stt_api_key, 'Ciphertext harus disalin mentah (tanpa enkripsi ganda).');
-        $this->assertSame('9router', $raw->provider_chat);
-        $this->assertSame('9router', $raw->provider_stt);
+        $this->assertSame('openrouter', $raw->provider_chat);
+        $this->assertSame('openrouter', $raw->provider_stt);
 
         $fresh = $setting->fresh();
         $this->assertSame('sk-legacy-1234ABCD', $fresh->stt_api_key);
@@ -92,7 +93,7 @@ class SettingsSlotTest extends TestCase
 
         $again = DB::table('ai_settings')->where('user_id', $user->id)->first();
         $this->assertSame($raw->stt_api_key, $again->stt_api_key);
-        $this->assertSame('9router', $again->provider_chat);
+        $this->assertSame('openrouter', $again->provider_chat);
     }
 
     public function test_update_saves_audio_slot_fields(): void
@@ -250,7 +251,7 @@ class SettingsSlotTest extends TestCase
         $this->actingAs($user)->getJson('/settings/models/stt')
             ->assertOk()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Koneksi ke 9Router gagal — periksa Base URL & API Key.');
+            ->assertJsonPath('message', 'Koneksi ke Groq gagal — periksa Base URL & API Key.');
     }
 
     public function test_connection_error_uses_slot_provider_label(): void

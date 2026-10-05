@@ -242,6 +242,8 @@ class NineRouterClientTest extends TestCase
 
         AiSetting::forUser($user)->update(array_merge([
             'base_url' => 'http://localhost:20128/v1',
+            'provider_chat' => '9router',
+            'stt_base_url' => 'http://localhost:20128/v1',
             'api_key' => 'sk-test-1234ABCD',
             'stt_api_key' => 'sk-test-1234ABCD',
             'chat_model' => 'gpt-4o-mini',
