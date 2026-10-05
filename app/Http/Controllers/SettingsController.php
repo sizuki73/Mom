@@ -67,31 +67,56 @@ class SettingsController extends Controller
 
     /**
      * Proxy daftar model chat: GET {base}/models — slot chat.
+     * Parameter form opsional base_url/api_key menimpa config tersimpan;
+     * id model audio/TTS/transkripsi dibuang dari daftar chat.
      */
     public function models(Request $request): JsonResponse
     {
         $setting = AiSetting::forUser($request->user());
-        $base = $this->base($setting, 'chat');
+
+        $creds = $request->validate(
+            [
+                'base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
+                'api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            ],
+            [
+                'base_url.max' => 'Base URL terlalu panjang.',
+                'api_key.max' => 'API key terlalu panjang.',
+            ],
+        );
+
+        $baseParam = $this->nonEmptyParam($creds['base_url'] ?? null);
+        $key = $this->nonEmptyParam($creds['api_key'] ?? null) ?? $setting->api_key;
+        $base = $this->baseFromRaw($baseParam ?? $setting->base_url);
+
+        $label = $baseParam !== null
+            ? ProviderCatalog::label(ProviderCatalog::detect($baseParam))
+            : ProviderCatalog::labelFor($setting, 'chat');
 
         if ($base === null) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+            return $this->connectionError($label);
         }
 
         try {
-            $response = $this->client($setting, 'chat')->get("{$base}/models");
+            $response = $this->clientWithKey($key)->get("{$base}/models");
         } catch (ConnectionException) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+            return $this->connectionError($label);
         }
 
         if ($response->failed()) {
-            return $this->upstreamError($response->status(), ProviderCatalog::labelFor($setting, 'chat'));
+            return $this->upstreamError($response->status(), $label);
         }
 
-        $entries = $this->modelEntries($response);
-        $ids = array_column($entries, 'id');
+        $ids = [];
         $combos = [];
 
-        foreach ($entries as $entry) {
+        foreach ($this->modelEntries($response) as $entry) {
+            if (ProviderCatalog::isAudioOnly($entry['id'])) {
+                continue;
+            }
+
+            $ids[] = $entry['id'];
+
             if ($entry['owned_by'] === 'combo') {
                 $combos[] = $entry['id'];
             }
@@ -223,8 +248,12 @@ class SettingsController extends Controller
 
     private function client(AiSetting $setting, string $slot): PendingRequest
     {
+        return $this->clientWithKey($slot === 'stt' ? $setting->stt_api_key : $setting->api_key);
+    }
+
+    private function clientWithKey(?string $key): PendingRequest
+    {
         $client = Http::timeout(10);
-        $key = $slot === 'stt' ? $setting->stt_api_key : $setting->api_key;
 
         if ($key !== null && $key !== '') {
             $client = $client->withToken($key);
@@ -234,11 +263,24 @@ class SettingsController extends Controller
     }
 
     /**
-     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base slot kosong.
+     * Trim; null/'' → null (param kosong = tidak dikirim, bukan menimpa).
      */
-    private function base(AiSetting $setting, string $slot): ?string
+    private function nonEmptyParam(mixed $value): ?string
     {
-        $raw = $slot === 'stt' ? $setting->stt_base_url : $setting->base_url;
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base kosong.
+     */
+    private function baseFromRaw(mixed $raw): ?string
+    {
         $base = rtrim(trim((string) $raw), '/');
 
         if ($base === '') {
@@ -246,6 +288,14 @@ class SettingsController extends Controller
         }
 
         return str_ends_with($base, '/v1') ? $base : "{$base}/v1";
+    }
+
+    /**
+     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base slot kosong.
+     */
+    private function base(AiSetting $setting, string $slot): ?string
+    {
+        return $this->baseFromRaw($slot === 'stt' ? $setting->stt_base_url : $setting->base_url);
     }
 
     /**

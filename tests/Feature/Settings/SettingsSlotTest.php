@@ -241,6 +241,67 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('data.combos', ['hermes-mimo', 'tokenharbor']);
     }
 
+    public function test_models_prefers_request_params_over_saved_config(): void
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'base_url' => 'http://saved.local/v1', 'api_key' => 'sk-saved-1111',
+        ]);
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'm1']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models?base_url='.urlencode('http://form.local/v1').'&api_key='.urlencode('sk-form-2222'))
+            ->assertOk();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://form.local/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer sk-form-2222'));
+    }
+
+    public function test_models_uses_saved_key_when_only_base_url_sent(): void
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'base_url' => 'http://saved.local/v1', 'api_key' => 'sk-saved-1111',
+        ]);
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'm1']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models?base_url='.urlencode('http://form.local/v1'))
+            ->assertOk();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://form.local/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer sk-saved-1111'));
+    }
+
+    public function test_models_excludes_audio_models_and_keeps_combos(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [
+            ['id' => 'openai/gpt-oss-120b', 'owned_by' => 'openai'],
+            ['id' => 'groq-audio/whisper-large-v3', 'owned_by' => 'groq'],
+            ['id' => 'playai-tts', 'owned_by' => 'groq'],
+            ['id' => 'hermes-mimo', 'owned_by' => 'combo'],
+            ['id' => 'combo-audio-summarizer', 'owned_by' => 'combo'],
+        ]])]);
+
+        $this->actingAs($user)->getJson('/settings/models')
+            ->assertOk()
+            ->assertJsonPath('data.models', ['openai/gpt-oss-120b', 'hermes-mimo'])
+            ->assertJsonPath('data.combos', ['hermes-mimo']);
+    }
+
+    public function test_models_rejects_oversized_base_url_param(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/settings/models?base_url='.urlencode(str_repeat('x', 501)))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.base_url.0', 'Base URL terlalu panjang.');
+    }
+
     public function test_models_stt_with_empty_base_returns_connection_error(): void
     {
         $user = User::factory()->create();
