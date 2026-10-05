@@ -479,6 +479,9 @@ class SettingsSlotTest extends TestCase
             ->assertSee('id="sttApiKeySetting"', false)
             ->assertSee('id="connChatDot"', false)
             ->assertSee('id="connSttDot"', false)
-            ->assertSee('id="connProviderHint"', false);
+            ->assertSee('id="connProviderHint"', false)
+            ->assertSee('value="opencode"', false)
+            ->assertSee('Custom Router', false)
+            ->assertSee('id="sttUnsupportedWarn"', false);
     }
 }

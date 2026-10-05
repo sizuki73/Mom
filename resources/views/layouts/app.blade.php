@@ -99,11 +99,12 @@
     <div class="settings-section">
       <label class="settings-label" for="providerChatSetting">Chat / MoM — Provider</label>
       <select id="providerChatSetting" class="rec-select settings-select">
-        <option value="9router">9Router</option>
-        <option value="groq">Groq</option>
-        <option value="gemini">Gemini</option>
         <option value="openrouter">OpenRouter</option>
-        <option value="kustom">Kustom</option>
+        <option value="9router">9Router</option>
+        <option value="opencode">OpenCode Zen</option>
+        <option value="groq">Groq</option>
+        <option value="gemini">Google Gemini</option>
+        <option value="kustom">Custom Router</option>
       </select>
     </div>
 
@@ -127,9 +128,12 @@
     <div class="settings-section">
       <label class="settings-label" for="providerSttSetting">Transkripsi Audio — Provider</label>
       <select id="providerSttSetting" class="rec-select settings-select">
+        <option value="openrouter">OpenRouter</option>
         <option value="9router">9Router</option>
+        <option value="opencode">OpenCode Zen</option>
         <option value="groq">Groq</option>
-        <option value="kustom">Kustom</option>
+        <option value="gemini">Google Gemini</option>
+        <option value="kustom">Custom Router</option>
       </select>
     </div>
 
@@ -148,6 +152,7 @@
       <label class="settings-label" for="sttModelSetting">Model Speech-to-Text</label>
       <select id="sttModelSetting" class="rec-select settings-select"></select>
       <input type="text" id="sttModelManual" placeholder="ID model STT, mis. whisper-1" autocomplete="off" style="display:none;">
+      <p class="hint" id="sttUnsupportedWarn" style="display:none;color:#b45309;">Provider ini tidak mendukung transkripsi.</p>
     </div>
 
     <div class="settings-section">
