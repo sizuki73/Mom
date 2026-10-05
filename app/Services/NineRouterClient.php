@@ -18,6 +18,20 @@ class NineRouterClient
 
     private const int MODEL_TIMEOUT = 10;
 
+    private const int GEMINI_TIMEOUT = 1800;
+
+    /**
+     * @var array<string, string>
+     */
+    private const array AUDIO_MIME = [
+        'mp3' => 'audio/mpeg',
+        'wav' => 'audio/wav',
+        'm4a' => 'audio/mp4',
+        'webm' => 'audio/webm',
+        'ogg' => 'audio/ogg',
+        'flac' => 'audio/flac',
+    ];
+
     private string $baseUrl;
 
     private string $sttBaseUrl;
@@ -28,12 +42,10 @@ class NineRouterClient
 
     private function __construct(private readonly AiSetting $setting)
     {
-        $base = rtrim(trim((string) $setting->base_url), '/');
-        $this->baseUrl = str_ends_with($base, '/v1') ? $base : "{$base}/v1";
+        $this->baseUrl = ProviderCatalog::normalizeBase(trim((string) $setting->base_url));
 
         $sttRaw = trim((string) ($setting->stt_base_url ?? ''));
-        $sttBase = rtrim($sttRaw === '' ? $base : $sttRaw, '/');
-        $this->sttBaseUrl = str_ends_with($sttBase, '/v1') ? $sttBase : "{$sttBase}/v1";
+        $this->sttBaseUrl = ProviderCatalog::normalizeBase($sttRaw === '' ? $setting->base_url : $sttRaw);
 
         $this->chatLabel = ProviderCatalog::labelFor($setting, 'chat');
         $this->sttLabel = ProviderCatalog::labelFor($setting, 'stt');
@@ -150,6 +162,10 @@ class NineRouterClient
 
         $contents = file_get_contents($filePath);
 
+        if (ProviderCatalog::detect($this->sttBaseUrl) === 'gemini') {
+            return $this->transcribeGemini($filePath, $contents, $model);
+        }
+
         $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'stt')
             ->attach('file', $contents, basename($filePath))
             ->post("{$this->sttBaseUrl}/audio/transcriptions", [
@@ -163,6 +179,56 @@ class NineRouterClient
         $text = $response->json('text');
 
         return is_string($text) ? $text : '';
+    }
+
+    /**
+     * Transkripsi via Google Interactions API (gemini-3.5-transcribe): audio base64 inline,
+     * autentikasi x-goog-api-key, tanpa generation_config (hindari respons "incomplete").
+     *
+     * @throws NineRouterException
+     */
+    private function transcribeGemini(string $filePath, string $contents, string $model): string
+    {
+        $key = trim((string) ($this->setting->stt_api_key ?? ''));
+        $url = preg_replace('~/openai$~', '', $this->sttBaseUrl).'/interactions';
+        $mime = self::AUDIO_MIME[strtolower(pathinfo($filePath, PATHINFO_EXTENSION))] ?? 'application/octet-stream';
+
+        $response = $this->send($this->sttLabel, fn (): ClientResponse => Http::timeout(self::GEMINI_TIMEOUT)
+            ->withHeaders(['x-goog-api-key' => $key])
+            ->post($url, [
+                'model' => $model,
+                'input' => [[
+                    'type' => 'audio',
+                    'data' => base64_encode($contents),
+                    'mime_type' => $mime,
+                ]],
+            ]));
+
+        $this->ensureSuccess($response, $this->sttLabel);
+
+        $status = $response->json('status');
+
+        if (is_string($status) && $status !== 'completed') {
+            throw new NineRouterException("Transkripsi Gemini tidak lengkap (status: {$status}) — coba lagi.");
+        }
+
+        $parts = [];
+
+        foreach ((array) $response->json('steps', []) as $step) {
+            foreach ((array) ($step['content'] ?? []) as $chunk) {
+                if (isset($chunk['text']) && is_string($chunk['text'])) {
+                    $parts[] = $chunk['text'];
+                }
+            }
+        }
+
+        $text = implode('', $parts);
+
+        if (trim($text) === '') {
+            throw new NineRouterException('Transkripsi berhasil tetapi teks kosong — coba upload ulang.');
+        }
+
+        return $text;
     }
 
     /**
