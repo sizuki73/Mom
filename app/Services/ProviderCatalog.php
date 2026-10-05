@@ -22,14 +22,14 @@ class ProviderCatalog
     public const string AUDIO_INCLUDE_PATTERN = '/whisper|transcribe/i';
 
     /**
-     * @var array<string, array{label: string, base: string, stt_strategy: string}>
+     * @var array<string, array{label: string, base: string, stt_strategy: string, stt_models?: list<string>}>
      */
     public const array PROVIDERS = [
         'openrouter' => ['label' => 'OpenRouter', 'base' => 'https://openrouter.ai/api/v1', 'stt_strategy' => 'none'],
         '9router' => ['label' => '9Router', 'base' => 'http://localhost:20128/v1', 'stt_strategy' => 'endpoint'],
         'opencode' => ['label' => 'OpenCode Zen', 'base' => 'https://opencode.ai/zen/v1', 'stt_strategy' => 'none'],
         'groq' => ['label' => 'Groq', 'base' => 'https://api.groq.com/openai/v1', 'stt_strategy' => 'keyword'],
-        'gemini' => ['label' => 'Google Gemini', 'base' => 'https://generativelanguage.googleapis.com/v1beta/openai/', 'stt_strategy' => 'none'],
+        'gemini' => ['label' => 'Google Gemini', 'base' => 'https://generativelanguage.googleapis.com/v1beta/openai/', 'stt_strategy' => 'static', 'stt_models' => ['gemini-3.5-transcribe']],
         'kustom' => ['label' => 'Custom Router', 'base' => '', 'stt_strategy' => 'probe'],
     ];
 
@@ -73,6 +73,31 @@ class ProviderCatalog
     public static function sttStrategy(string $id): string
     {
         return self::PROVIDERS[$id]['stt_strategy'] ?? 'probe';
+    }
+
+    /**
+     * Daftar model transkripsi statis (tanpa panggilan upstream); id tanpa daftar → [].
+     *
+     * @return list<string>
+     */
+    public static function sttModels(string $id): array
+    {
+        return self::PROVIDERS[$id]['stt_models'] ?? [];
+    }
+
+    /**
+     * Normalisasi Base URL: rtrim '/' lalu tambah '/v1' kecuali path sudah
+     * mengandung segmen versi (v1, v1beta, v1alpha, dst).
+     */
+    public static function normalizeBase(string $raw): string
+    {
+        $base = rtrim(trim($raw), '/');
+
+        if (preg_match('~/(v\d+(?:beta|alpha)?)(/|$)~i', $base) === 1) {
+            return $base;
+        }
+
+        return "{$base}/v1";
     }
 
     public static function supportsStt(string $id): bool

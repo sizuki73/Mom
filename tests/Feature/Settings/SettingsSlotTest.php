@@ -192,11 +192,11 @@ class SettingsSlotTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->postJson('/settings', ['provider_stt' => 'gemini'])->assertOk();
+        $this->actingAs($user)->postJson('/settings', ['provider_stt' => 'openrouter'])->assertOk();
 
         $this->actingAs($user)->getJson('/settings')
             ->assertOk()
-            ->assertJsonPath('data.provider_stt', 'gemini')
+            ->assertJsonPath('data.provider_stt', 'openrouter')
             ->assertJsonPath('data.stt_supported', false);
     }
 

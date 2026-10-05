@@ -29,10 +29,32 @@ class ProviderCatalogTest extends TestCase
         $this->assertTrue(ProviderCatalog::supportsStt('9router'));
         $this->assertTrue(ProviderCatalog::supportsStt('groq'));
         $this->assertTrue(ProviderCatalog::supportsStt('kustom'));
-        $this->assertFalse(ProviderCatalog::supportsStt('gemini'));
+        $this->assertTrue(ProviderCatalog::supportsStt('gemini'));
         $this->assertFalse(ProviderCatalog::supportsStt('openrouter'));
         $this->assertFalse(ProviderCatalog::supportsStt('opencode'));
         $this->assertTrue(ProviderCatalog::supportsStt('unknown-id'));
+    }
+
+    #[Test]
+    public function test_stt_strategy_static_and_models_per_provider(): void
+    {
+        $this->assertSame('static', ProviderCatalog::sttStrategy('gemini'));
+        $this->assertTrue(ProviderCatalog::supportsStt('gemini'));
+        $this->assertSame(['gemini-3.5-transcribe'], ProviderCatalog::sttModels('gemini'));
+        $this->assertSame([], ProviderCatalog::sttModels('groq'));
+        $this->assertSame([], ProviderCatalog::sttModels('unknown-id'));
+    }
+
+    #[Test]
+    public function test_normalize_base_appends_v1_only_when_versionless(): void
+    {
+        $this->assertSame('https://generativelanguage.googleapis.com/v1beta/openai',
+            ProviderCatalog::normalizeBase('https://generativelanguage.googleapis.com/v1beta/openai/'));
+        $this->assertSame('https://openrouter.ai/api/v1',
+            ProviderCatalog::normalizeBase('https://openrouter.ai/api/v1'));
+        $this->assertSame('https://api.groq.com/openai/v1',
+            ProviderCatalog::normalizeBase('https://api.groq.com/openai/v1/'));
+        $this->assertSame('http://localhost:20128/v1', ProviderCatalog::normalizeBase('http://localhost:20128'));
     }
 
     #[Test]
@@ -42,7 +64,7 @@ class ProviderCatalogTest extends TestCase
         $this->assertSame('keyword', ProviderCatalog::sttStrategy('groq'));
         $this->assertSame('none', ProviderCatalog::sttStrategy('openrouter'));
         $this->assertSame('none', ProviderCatalog::sttStrategy('opencode'));
-        $this->assertSame('none', ProviderCatalog::sttStrategy('gemini'));
+        $this->assertSame('static', ProviderCatalog::sttStrategy('gemini'));
         $this->assertSame('probe', ProviderCatalog::sttStrategy('kustom'));
         $this->assertSame('probe', ProviderCatalog::sttStrategy('unknown-id'));
     }
