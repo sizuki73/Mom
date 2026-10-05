@@ -81,10 +81,10 @@ class MeetingPipelineTest extends TestCase
 
         $this->actingAs($user)
             ->post('/mom/transcribe', [
-                'audio' => UploadedFile::fake()->create('rapat.mp3', 1048577),
+                'audio' => UploadedFile::fake()->create('rapat.mp3', 4194305),
             ], ['Accept' => 'application/json'])
             ->assertStatus(422)
-            ->assertJson(['message' => 'Ukuran file audio melebihi batas maksimum 1 GB.']);
+            ->assertJson(['message' => 'Ukuran file audio melebihi batas maksimum 4 GB.']);
 
         $this->actingAs($user)
             ->post('/mom/transcribe', [
@@ -158,6 +158,39 @@ class MeetingPipelineTest extends TestCase
             ->assertJsonStructure(['meeting_id']);
 
         Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+    }
+
+    public function test_audio_exactly_4gb_is_accepted(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+
+        $this->actingAs($user)->post('/mom/transcribe', [
+            'audio' => UploadedFile::fake()->create('rapat.mp3', 4194304),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonStructure(['meeting_id']);
+
+        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+    }
+
+    public function test_transcribe_reports_indonesian_message_when_php_upload_fails(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+
+        $file = new UploadedFile(__FILE__, 'rapat.mp3', 'audio/mpeg', UPLOAD_ERR_INI_SIZE, true);
+
+        $this->actingAs($user)
+            ->post('/mom/transcribe', ['audio' => $file], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJson(['message' => 'Audio gagal diunggah — file terlalu besar (maksimal 4 GB) atau koneksi terputus.']);
+
+        Queue::assertNothingPushed();
     }
 
     public function test_segmenter_failure_marks_failed_with_clear_message_and_keeps_audio(): void
