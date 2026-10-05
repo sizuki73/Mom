@@ -6,20 +6,31 @@ use App\Models\AiSetting;
 
 /**
  * Satu-sumber kebenaran provider OpenAI-compatible yang didukung:
- * label UI, Base URL preset, kemampuan transkripsi, deteksi dari Base URL,
- * dan pesan error koneksi berlabel.
+ * label UI, Base URL preset, strategi kemampuan transkripsi, deteksi dari Base URL,
+ * pola keyword pemisah chat/audio, dan pesan error koneksi berlabel.
  */
 class ProviderCatalog
 {
     /**
-     * @var array<string, array{label: string, base: string, stt: bool}>
+     * Id model yang mengandung pola ini BUKAN model chat murni (audio/TTS/transkripsi).
+     */
+    public const string CHAT_EXCLUDE_PATTERN = '/whisper|transcribe|tts|audio/i';
+
+    /**
+     * Id model yang mengandung pola ini adalah model transkripsi (strategi keyword).
+     */
+    public const string AUDIO_INCLUDE_PATTERN = '/whisper|transcribe/i';
+
+    /**
+     * @var array<string, array{label: string, base: string, stt_strategy: string}>
      */
     public const array PROVIDERS = [
-        '9router' => ['label' => '9Router', 'base' => 'http://localhost:20128/v1', 'stt' => true],
-        'groq' => ['label' => 'Groq', 'base' => 'https://api.groq.com/openai/v1', 'stt' => true],
-        'gemini' => ['label' => 'Google Gemini', 'base' => 'https://generativelanguage.googleapis.com/v1beta/openai/', 'stt' => false],
-        'openrouter' => ['label' => 'OpenRouter', 'base' => 'https://openrouter.ai/api/v1', 'stt' => false],
-        'kustom' => ['label' => 'Kustom / Lainnya', 'base' => '', 'stt' => true],
+        'openrouter' => ['label' => 'OpenRouter', 'base' => 'https://openrouter.ai/api/v1', 'stt_strategy' => 'none'],
+        '9router' => ['label' => '9Router', 'base' => 'http://localhost:20128/v1', 'stt_strategy' => 'endpoint'],
+        'opencode' => ['label' => 'OpenCode Zen', 'base' => 'https://opencode.ai/zen/v1', 'stt_strategy' => 'none'],
+        'groq' => ['label' => 'Groq', 'base' => 'https://api.groq.com/openai/v1', 'stt_strategy' => 'keyword'],
+        'gemini' => ['label' => 'Google Gemini', 'base' => 'https://generativelanguage.googleapis.com/v1beta/openai/', 'stt_strategy' => 'none'],
+        'kustom' => ['label' => 'Custom Router', 'base' => '', 'stt_strategy' => 'probe'],
     ];
 
     /**
@@ -37,6 +48,10 @@ class ProviderCatalog
             return '9router';
         }
 
+        if ($host === 'opencode.ai') {
+            return 'opencode';
+        }
+
         return match ($host) {
             'api.groq.com' => 'groq',
             'generativelanguage.googleapis.com' => 'gemini',
@@ -52,24 +67,46 @@ class ProviderCatalog
         return self::PROVIDERS[$id]['label'];
     }
 
+    /**
+     * Strategi pengambilan daftar model transkripsi; id tak dikenal → probe.
+     */
+    public static function sttStrategy(string $id): string
+    {
+        return self::PROVIDERS[$id]['stt_strategy'] ?? 'probe';
+    }
+
     public static function supportsStt(string $id): bool
     {
-        $id = array_key_exists($id, self::PROVIDERS) ? $id : 'kustom';
-
-        return self::PROVIDERS[$id]['stt'];
+        return self::sttStrategy($id) !== 'none';
     }
 
     /**
-     * Katalog untuk API/UI: daftar {id, label, base, stt}.
+     * Id model termasuk kategori audio/TTS/transkripsi (bukan chat murni).
+     */
+    public static function isAudioOnly(string $id): bool
+    {
+        return preg_match(self::CHAT_EXCLUDE_PATTERN, $id) === 1;
+    }
+
+    /**
+     * Id model termasuk kategori transkripsi.
+     */
+    public static function isTranscription(string $id): bool
+    {
+        return preg_match(self::AUDIO_INCLUDE_PATTERN, $id) === 1;
+    }
+
+    /**
+     * Katalog untuk API/UI: daftar {id, label, base, stt_strategy}.
      *
-     * @return array<int, array{id: string, label: string, base: string, stt: bool}>
+     * @return array<int, array{id: string, label: string, base: string, stt_strategy: string}>
      */
     public static function all(): array
     {
         $all = [];
 
         foreach (self::PROVIDERS as $id => $meta) {
-            $all[] = ['id' => $id, 'label' => $meta['label'], 'base' => $meta['base'], 'stt' => $meta['stt']];
+            $all[] = ['id' => $id, 'label' => $meta['label'], 'base' => $meta['base'], 'stt_strategy' => $meta['stt_strategy']];
         }
 
         return $all;

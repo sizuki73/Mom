@@ -138,6 +138,21 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('errors.provider_chat.0', 'Provider tidak dikenal.');
     }
 
+    public function test_update_accepts_opencode_provider(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_chat' => 'opencode',
+            'provider_stt' => 'opencode',
+        ])->assertOk();
+
+        $this->actingAs($user)->getJson('/settings')
+            ->assertOk()
+            ->assertJsonPath('data.provider_chat', 'opencode')
+            ->assertJsonPath('data.provider_stt', 'opencode');
+    }
+
     public function test_audio_base_url_max_500(): void
     {
         $user = User::factory()->create();
@@ -166,9 +181,9 @@ class SettingsSlotTest extends TestCase
             ->assertJsonPath('data.stt_has_key', true)
             ->assertJsonPath('data.stt_api_key_masked', 'sk-…EFGH')
             ->assertJsonPath('data.stt_supported', true)
-            ->assertJsonPath('data.providers.0.id', '9router')
-            ->assertJsonPath('data.providers.0.label', '9Router')
-            ->assertJsonPath('data.providers.4.id', 'kustom')
+            ->assertJsonPath('data.providers.0.id', 'openrouter')
+            ->assertJsonPath('data.providers.0.label', 'OpenRouter')
+            ->assertJsonPath('data.providers.5.id', 'kustom')
             ->assertJsonMissingPath('data.stt_api_key');
     }
 

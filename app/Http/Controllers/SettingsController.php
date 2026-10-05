@@ -277,7 +277,7 @@ class SettingsController extends Controller
     }
 
     /**
-     * @return array{provider_chat: ?string, base_url: ?string, has_key: bool, api_key_masked: ?string, chat_model: ?string, provider_stt: ?string, stt_base_url: ?string, stt_has_key: bool, stt_api_key_masked: ?string, stt_model: ?string, stt_supported: bool, quality_tier_full: ?string, quality_tier_quick: ?string, rec_lang: ?string, providers: array<int, array{id: string, label: string, base: string, stt: bool}>}
+     * @return array{provider_chat: ?string, base_url: ?string, has_key: bool, api_key_masked: ?string, chat_model: ?string, provider_stt: ?string, stt_base_url: ?string, stt_has_key: bool, stt_api_key_masked: ?string, stt_model: ?string, stt_supported: bool, quality_tier_full: ?string, quality_tier_quick: ?string, rec_lang: ?string, providers: array<int, array{id: string, label: string, base: string, stt_strategy: string}>}
      */
     private function payload(AiSetting $setting): array
     {

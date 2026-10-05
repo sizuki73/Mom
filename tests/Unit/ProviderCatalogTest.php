@@ -17,6 +17,8 @@ class ProviderCatalogTest extends TestCase
         $this->assertSame('groq', ProviderCatalog::detect('https://api.groq.com/openai/v1'));
         $this->assertSame('gemini', ProviderCatalog::detect('https://generativelanguage.googleapis.com/v1beta/openai/'));
         $this->assertSame('openrouter', ProviderCatalog::detect('https://openrouter.ai/api/v1'));
+        $this->assertSame('opencode', ProviderCatalog::detect('https://opencode.ai/zen/v1'));
+        $this->assertSame('kustom', ProviderCatalog::detect('https://dev.opencode.ai/docs/zen'));
         $this->assertSame('kustom', ProviderCatalog::detect('http://router.local/v1'));
         $this->assertSame('kustom', ProviderCatalog::detect(''));
     }
@@ -29,21 +31,50 @@ class ProviderCatalogTest extends TestCase
         $this->assertTrue(ProviderCatalog::supportsStt('kustom'));
         $this->assertFalse(ProviderCatalog::supportsStt('gemini'));
         $this->assertFalse(ProviderCatalog::supportsStt('openrouter'));
+        $this->assertFalse(ProviderCatalog::supportsStt('opencode'));
         $this->assertTrue(ProviderCatalog::supportsStt('unknown-id'));
+    }
+
+    #[Test]
+    public function test_stt_strategy_per_provider(): void
+    {
+        $this->assertSame('endpoint', ProviderCatalog::sttStrategy('9router'));
+        $this->assertSame('keyword', ProviderCatalog::sttStrategy('groq'));
+        $this->assertSame('none', ProviderCatalog::sttStrategy('openrouter'));
+        $this->assertSame('none', ProviderCatalog::sttStrategy('opencode'));
+        $this->assertSame('none', ProviderCatalog::sttStrategy('gemini'));
+        $this->assertSame('probe', ProviderCatalog::sttStrategy('kustom'));
+        $this->assertSame('probe', ProviderCatalog::sttStrategy('unknown-id'));
+    }
+
+    #[Test]
+    public function test_keyword_patterns(): void
+    {
+        $this->assertTrue(ProviderCatalog::isAudioOnly('groq-audio/whisper-large-v3'));
+        $this->assertTrue(ProviderCatalog::isAudioOnly('playai-tts'));
+        $this->assertTrue(ProviderCatalog::isAudioOnly('gpt-4o-audio-preview'));
+        $this->assertFalse(ProviderCatalog::isAudioOnly('openai/gpt-oss-120b'));
+        $this->assertFalse(ProviderCatalog::isAudioOnly('hermes-mimo'));
+
+        $this->assertTrue(ProviderCatalog::isTranscription('whisper-large-v3-turbo'));
+        $this->assertTrue(ProviderCatalog::isTranscription('openai/gpt-4o-transcribe'));
+        $this->assertFalse(ProviderCatalog::isTranscription('playai-tts'));
+        $this->assertFalse(ProviderCatalog::isTranscription('gpt-4o-mini'));
     }
 
     #[Test]
     public function test_label_and_all_catalog(): void
     {
         $this->assertSame('Google Gemini', ProviderCatalog::label('gemini'));
-        $this->assertSame('Kustom / Lainnya', ProviderCatalog::label('unknown-id'));
+        $this->assertSame('Custom Router', ProviderCatalog::label('unknown-id'));
 
         $all = ProviderCatalog::all();
 
-        $this->assertSame(['9router', 'groq', 'gemini', 'openrouter', 'kustom'], array_column($all, 'id'));
-        $this->assertSame('9Router', $all[0]['label']);
-        $this->assertTrue($all[0]['stt']);
-        $this->assertFalse($all[2]['stt']);
+        $this->assertSame(['openrouter', '9router', 'opencode', 'groq', 'gemini', 'kustom'], array_column($all, 'id'));
+        $this->assertSame('OpenRouter', $all[0]['label']);
+        $this->assertSame('none', $all[0]['stt_strategy']);
+        $this->assertSame('endpoint', $all[1]['stt_strategy']);
+        $this->assertSame('probe', $all[5]['stt_strategy']);
     }
 
     #[Test]

@@ -22,10 +22,10 @@ class SettingsRequest extends FormRequest
     {
         return [
             'base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'provider_chat' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom'],
+            'provider_chat' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom,opencode'],
             'api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'stt_base_url' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'provider_stt' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom'],
+            'provider_stt' => ['sometimes', 'nullable', 'string', 'in:9router,groq,gemini,openrouter,kustom,opencode'],
             'stt_api_key' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'chat_model' => ['sometimes', 'nullable', 'string', 'max:255'],
             'stt_model' => ['sometimes', 'nullable', 'string', 'max:255'],
