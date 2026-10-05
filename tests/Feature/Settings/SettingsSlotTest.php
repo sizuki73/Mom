@@ -351,6 +351,54 @@ class SettingsSlotTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_models_stt_static_strategy_returns_models_without_upstream_call(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake();
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://generativelanguage.googleapis.com/v1beta/openai/'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['gemini-3.5-transcribe'])
+            ->assertJsonPath('data.manual', false);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_connection_check_static_strategy_uses_models_endpoint(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai/',
+            'chat_model' => 'gemini-2.5-flash',
+            'stt_base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai/',
+            'stt_api_key' => 'AIzaSyTestKey123',
+        ])->assertOk();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'gemini-3.5-transcribe']]])]);
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('data.stt', true)
+            ->assertJsonPath('data.stt_message', 'STT OK.');
+
+        Http::assertSent(fn (Request $r): bool => $r->method() === 'GET'
+            && $r->url() === 'https://generativelanguage.googleapis.com/v1beta/openai/models');
+    }
+
+    public function test_models_base_url_version_segment_kept(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'm1']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models?base_url='.urlencode('https://generativelanguage.googleapis.com/v1beta/openai/'))
+            ->assertOk();
+
+        Http::assertSent(fn (Request $r): bool => $r->url() === 'https://generativelanguage.googleapis.com/v1beta/openai/models');
+    }
+
     public function test_models_stt_probe_404_returns_manual(): void
     {
         $user = User::factory()->create();

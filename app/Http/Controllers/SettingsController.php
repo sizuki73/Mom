@@ -169,6 +169,13 @@ class SettingsController extends Controller
             ]);
         }
 
+        if ($strategy === 'static') {
+            return response()->json([
+                'success' => true,
+                'data' => ['models' => ProviderCatalog::sttModels(ProviderCatalog::detect($base)), 'manual' => false],
+            ]);
+        }
+
         $path = $strategy === 'keyword' ? "{$base}/models" : "{$base}/models/stt";
 
         try {
@@ -272,6 +279,14 @@ class SettingsController extends Controller
      */
     private function testStt(AiSetting $setting, string $base): array
     {
+        if (ProviderCatalog::sttStrategy(ProviderCatalog::detect($base)) === 'static') {
+            $response = $this->client($setting, 'stt')->get("{$base}/models");
+
+            return $response->successful()
+                ? [true, 'STT OK.']
+                : [false, "STT gagal (HTTP {$response->status()})."];
+        }
+
         $response = $this->client($setting, 'stt')->get("{$base}/models/stt");
 
         if ($response->successful()) {
@@ -316,7 +331,7 @@ class SettingsController extends Controller
     }
 
     /**
-     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base kosong.
+     * rtrim '/' lalu tambah '/v1' kecuali path sudah berversi; null bila base kosong.
      */
     private function baseFromRaw(mixed $raw): ?string
     {
@@ -326,11 +341,11 @@ class SettingsController extends Controller
             return null;
         }
 
-        return str_ends_with($base, '/v1') ? $base : "{$base}/v1";
+        return ProviderCatalog::normalizeBase($base);
     }
 
     /**
-     * rtrim '/' lalu pastikan diakhiri '/v1'; null bila base slot kosong.
+     * Normalisasi base slot (lihat baseFromRaw); null bila base slot kosong.
      */
     private function base(AiSetting $setting, string $slot): ?string
     {
