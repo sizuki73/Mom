@@ -28,7 +28,10 @@ class TranscribeMeetingAudio implements ShouldQueue
 
     public int $backoff = 10;
 
-    public function __construct(public int $meetingId) {}
+    public function __construct(public int $meetingId)
+    {
+        $this->onQueue('transcribe');
+    }
 
     /**
      * Jalankan STT untuk audio meeting, simpan transkrip, kembali ke status draft.

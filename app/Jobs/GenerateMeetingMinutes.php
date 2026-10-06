@@ -31,7 +31,10 @@ class GenerateMeetingMinutes implements ShouldQueue
 
     public int $backoff = 10;
 
-    public function __construct(public int $meetingId) {}
+    public function __construct(public int $meetingId)
+    {
+        $this->onQueue('generate');
+    }
 
     /**
      * Alur: transkripsi (bila audio & transkrip kosong) → chat streaming → PDF → done.
