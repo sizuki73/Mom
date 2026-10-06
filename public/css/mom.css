@@ -566,9 +566,39 @@
     color: var(--ink-soft);
     font-style: italic;
     min-height: 1.2em;
+    /* tinggi diatur user lewat toggle: 15 (default) / 30 baris / penuh */
+    max-height: calc(15 * 1.5 * 0.8rem);
+    overflow-y: auto;
     margin-top: 8px;
     line-height: 1.5;
+    white-space: pre-line; /* satu baris per giliran bicara hasil rekaman */
   }
+  .rec-live[data-lines="15"] { max-height: calc(15 * 1.5 * 0.8rem); }
+  .rec-live[data-lines="30"] { max-height: calc(30 * 1.5 * 0.8rem); }
+  .rec-live[data-lines="0"] { max-height: none; }
+  .rec-live-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .rec-live-label { font-size: 0.7rem; color: var(--ink-faint); }
+  .rec-live-toggle { display: inline-flex; gap: 4px; }
+  .rec-live-toggle button {
+    font-family: var(--font-body);
+    font-size: 0.68rem;
+    padding: 3px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--paper-raised);
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .rec-live-toggle button:hover { color: var(--ink); }
+  .rec-live-toggle button.active { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .rec-live-state { margin-left: auto; font-size: 0.68rem; color: var(--ink-faint); }
+  .rec-live-state.err { color: var(--red); }
   .recorder-actions { display: flex; gap: 8px; margin-top: 8px; }
   .btn-sm { font-size: 0.74rem; padding: 6px 10px; }
   .rec-divider { border-top: 1px solid var(--line); margin: 12px 0; }

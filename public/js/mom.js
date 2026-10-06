@@ -857,6 +857,7 @@ function buildMeetingFormData() {
 }
 
 async function generate() {
+  cancelLiveTranscriptSave(); // transkrip akan dikirim penuh lewat /mom/generate
   if (!backendReady) {
     setNotice('Fitur AI belum dikonfigurasi…', 'warn');
     return;
@@ -1088,6 +1089,7 @@ els.stopBtn.addEventListener('click', requestStop);
 
 /* ---------- Transkrip File Audio (POST /mom/transcribe, polling sampai draft) ---------- */
 els.transcribeAudioBtn.addEventListener('click', async () => {
+  cancelLiveTranscriptSave(); // transkrip server akan ditimpa hasil STT
   if (!backendReady) {
     setNotice('Fitur AI belum dikonfigurasi…', 'warn');
     return;
@@ -1311,26 +1313,77 @@ document.getElementById('emailBtn').addEventListener('click', () => {
   window.location.href = 'mailto:?subject=' + subject + '&body=' + body;
 });
 
+/** Ambil isi satu bagian dari markdown MoM berdasarkan nomor (mis. 16), sampai heading berikutnya. */
+function extractMomSection(md, number) {
+  const lines = String(md || '').split('\n');
+  const heading = new RegExp('^#{1,6}\\s*' + number + '\\.\\s');
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (heading.test(lines[i])) { start = i; break; }
+  }
+  if (start === -1) return '';
+  const out = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#{1,6}\s/.test(lines[i])) break; // heading bagian berikutnya
+    out.push(lines[i]);
+  }
+  return out.join('\n').trim();
+}
+
+/** Rapikan markdown jadi teks siap kirim WhatsApp (buang blockquote, code fence, bold, heading). */
+function markdownToPlain(md) {
+  return String(md || '')
+    .replace(/```[a-z]*\n?/gi, '')          // pembatas code block
+    .replace(/^\s{0,}>\s?/gm, '')           // penanda blockquote
+    .replace(/^\s{0,}#{1,6}\s+/gm, '')      // heading di dalam bagian
+    .replace(/\*\*([^*]+)\*\*/g, '$1')      // **bold**
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2') // *italic*
+    .replace(/__([^_]+)__/g, '$1')           // __bold__
+    .replace(/`([^`]+)`/g, '$1')             // `code`
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Isi bagian 16 yang sudah dirapikan; '' bila belum ada MoM / bagian kosong. */
+function getWhatsappSummary() {
+  if (!rawMarkdown.trim()) return '';
+  return markdownToPlain(extractMomSection(rawMarkdown, 16));
+}
+
+/** Ambil ringkasan untuk aksi WhatsApp; bila kosong, tampilkan pesan & kembalikan ''. */
+function requireWhatsappSummary() {
+  const summary = getWhatsappSummary();
+  if (!summary) {
+    showToast(rawMarkdown.trim()
+      ? 'Bagian "16. Ringkasan Otomatis untuk WhatsApp" belum ada di MoM ini'
+      : 'Belum ada MoM untuk dikirim');
+  }
+  return summary;
+}
+
 document.getElementById('whatsappBtn').addEventListener('click', () => {
-  if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk dikirim'); return; }
-  const text = encodeURIComponent(
-    'Minutes of Meeting — ' + (els.nama.value.trim() || 'Rapat') + '\n\n' +
-    '(PDF menyusul dilampirkan manual dari file hasil tombol "Bagikan PDF".)'
-  );
-  window.open('https://wa.me/?text=' + text, '_blank');
+  // Yang dikirim = isi bagian 16. RINGKASAN OTOMATIS UNTUK WHATSAPP, siap tempel ke grup
+  const summary = requireWhatsappSummary();
+  if (!summary) return;
+  window.open('https://wa.me/?text=' + encodeURIComponent(summary), '_blank');
+});
+
+/** Salin isi bagian yang sama ke clipboard tanpa membuka wa.me. */
+document.getElementById('copyWaBtn').addEventListener('click', async () => {
+  const summary = requireWhatsappSummary();
+  if (!summary) return;
+  try {
+    await navigator.clipboard.writeText(summary);
+    showToast('Ringkasan WhatsApp disalin');
+  } catch (e) {
+    showToast('Gagal menyalin — pilih teks secara manual');
+  }
 });
 
 /* ---------- Riwayat MoM (private per pengguna; tersambung backend Task 11) ---------- */
-async function saveCurrentToHistory(silent) {
-  if (!currentMeetingId) {
-    if (!silent) showToast('Belum ada meeting aktif…');
-    return;
-  }
-  if (!backendReady) {
-    if (!silent) showToast('Riwayat belum tersambung ke backend');
-    return;
-  }
-  const payload = {
+/** Payload JSON field form (dipakai simpan ke riwayat & simpan draf live). */
+function meetingPayload() {
+  return {
     title: els.nama.value.trim() || null,
     meeting_date: els.tanggalInput.value || null,
     location: els.lokasi.value.trim() || null,
@@ -1343,6 +1396,18 @@ async function saveCurrentToHistory(silent) {
     duration: els.waktuDurasi.value.trim() || null,
     transcript: els.transkrip.value || null,
   };
+}
+
+async function saveCurrentToHistory(silent) {
+  if (!currentMeetingId) {
+    if (!silent) showToast('Belum ada meeting aktif…');
+    return;
+  }
+  if (!backendReady) {
+    if (!silent) showToast('Riwayat belum tersambung ke backend');
+    return;
+  }
+  const payload = meetingPayload();
   try {
     await apiFetch('/mom/' + currentMeetingId + '/save', {
       method: 'POST',
@@ -1386,6 +1451,7 @@ const HISTORY_STATUS_TEXT = {
 
 /** Isi form + dokumen dari detail meeting (GET /mom/{id}). */
 function openMeetingDetail(m) {
+  cancelLiveTranscriptSave();
   if (pollRun) endRun(pollRun, 'Dihentikan', 'dot');
 
   els.nama.value = m.title || '';
@@ -1521,8 +1587,10 @@ function resetForm() {
   timerEls.startBtn.style.display = 'inline-flex';
 
   // Rekam suara
+  cancelLiveTranscriptSave(); // Meeting Baru: sisa transkrip tidak usah disimpan sebagai draf
   if (recognizing) stopRecording();
   recFinal = '';
+  recChunks = [];
   recEls.live.textContent = '';
   recEls.actions.style.display = 'none';
   recEls.timer.textContent = '00:00';
@@ -1582,6 +1650,7 @@ let recognition = null;
 let recognizing = false;
 let autoRestart = false;
 let recFinal = '';
+let recChunks = [];          // potongan hasil final yang otomatis masuk ke #transkrip (untuk diurungkan)
 let recTimerInterval = null;
 let recStartTime = null;
 
@@ -1590,7 +1659,6 @@ const recEls = {
   timer: document.getElementById('recTimer'),
   live: document.getElementById('recLive'),
   actions: document.getElementById('recActions'),
-  appendBtn: document.getElementById('recAppendBtn'),
   discardBtn: document.getElementById('recDiscardBtn'),
   audioFile: document.getElementById('audioFile'),
   audioPlayer: document.getElementById('audioPlayer'),
@@ -1598,7 +1666,162 @@ const recEls = {
   playRecBtn: document.getElementById('playRecBtn'),
   removeAudioFileBtn: document.getElementById('removeAudioFileBtn'),
   notice: document.getElementById('recNotice'),
+  liveTools: document.getElementById('recLiveTools'),
+  saveState: document.getElementById('recSaveState'),
 };
+
+/* Jaga tampilan transkrip live tetap di baris terbawah saat recording */
+function scrollRecLiveToBottom() {
+  recEls.live.scrollTop = recEls.live.scrollHeight;
+}
+
+/**
+ * Masukkan hasil final rekaman ke kolom transkrip selama recording berjalan.
+ * Hanya menyusul (append) — teks yang sudah ada tidak pernah ditimpa.
+ */
+function appendTranscriptLive(text) {
+  const addition = (text || '').trim();
+  if (!addition) return;
+  const existing = els.transkrip.value;
+  // satu baris per giliran bicara: pisahkan dengan baris baru, tanpa baris kosong
+  const sep = !existing || existing.endsWith('\n') ? '' : '\n';
+  const chunk = sep + addition;
+  els.transkrip.value = existing + chunk;
+  recChunks.push(chunk);
+  els.transkrip.dispatchEvent(new Event('input'));    // perbarui charcount
+  els.transkrip.scrollTop = els.transkrip.scrollHeight; // scroll ke bawah
+  scheduleLiveTranscriptSave();                      // terus simpan ke server sebagai draf
+}
+
+/* Urungkan potongan hasil rekaman: dilepas dari akhir, berhenti bila teks sudah diedit manual */
+function undoAutoTranscript() {
+  if (!recChunks.length) return;
+  const total = recChunks.length;
+  let value = els.transkrip.value;
+  let removed = 0;
+  for (let i = total - 1; i >= 0; i--) {
+    if (!value.endsWith(recChunks[i])) break;
+    value = value.slice(0, value.length - recChunks[i].length);
+    removed++;
+  }
+  recChunks = [];
+  if (!removed) {
+    showToast('Hasil rekaman tidak dihapus karena transkrip sudah diedit');
+    return;
+  }
+  els.transkrip.value = value;
+  els.transkrip.dispatchEvent(new Event('input'));
+  scheduleLiveTranscriptSave();
+  showToast(removed === total
+    ? 'Hasil rekaman diurungkan dari kolom transkrip'
+    : 'Sebagian hasil rekaman diurungkan (teks diubah manual)');
+}
+
+/* ---------- Simpan transkrip live ke server sebagai draft selama recording ---------- */
+const LIVE_SAVE_DEBOUNCE_MS = 3000; // simpan 3 detik setelah hasil final terakhir masuk
+let liveSaveTimer = null;
+let liveSaveBusy = false;
+let liveSaveDirty = false; // ada perubahan yang belum berhasil dikirim
+
+function setLiveSaveState(text, isError) {
+  if (!recEls.saveState) return;
+  recEls.saveState.textContent = text;
+  recEls.saveState.classList.toggle('err', !!isError);
+}
+
+/** Jadwalkan simpan (debounce) — dipanggil tiap hasil final masuk / teks diurungkan. */
+function scheduleLiveTranscriptSave() {
+  if (!backendReady) return;
+  liveSaveDirty = true;
+  clearTimeout(liveSaveTimer);
+  liveSaveTimer = setTimeout(flushLiveTranscript, LIVE_SAVE_DEBOUNCE_MS);
+}
+
+/** Batalkan simpan terjadwal (meeting baru, buka riwayat, jalankan pipeline AI). */
+function cancelLiveTranscriptSave() {
+  clearTimeout(liveSaveTimer);
+  liveSaveTimer = null;
+  liveSaveDirty = false;
+  setLiveSaveState('', false);
+}
+
+/** Simpan sekarang isi #transkrip sebagai draft — buat meeting bila belum ada. */
+async function flushLiveTranscript() {
+  clearTimeout(liveSaveTimer);
+  liveSaveTimer = null;
+  if (liveSaveBusy || !liveSaveDirty || !backendReady) return;
+  // Saat pipeline AI berjalan, transkrip server yang jadi acuan — jangan ditimpa.
+  if (pollRun || (currentMeetingStatus !== null && currentMeetingStatus !== 'draft')) {
+    liveSaveDirty = false;
+    return;
+  }
+
+  const payload = meetingPayload();
+  const options = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    silent: true,
+  };
+
+  liveSaveBusy = true;
+  liveSaveDirty = false;
+  try {
+    if (currentMeetingId) {
+      await apiFetch('/mom/' + currentMeetingId + '/save', options);
+    } else {
+      const data = await apiFetch('/mom/draft', options);
+      if (!data || !data.meeting_id) throw new ApiError('Server tidak mengembalikan ID meeting.', 0);
+      currentMeetingId = data.meeting_id;
+      currentMeetingStatus = 'draft';
+    }
+    setLiveSaveState('Tersimpan ke draf · ' + new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }), false);
+    if (liveSaveDirty) scheduleLiveTranscriptSave(); // hasil baru tiba selama request berjalan
+  } catch (e) {
+    if (e && e.status === 401) return; // apiFetch sedang mengalihkan ke /login
+    liveSaveDirty = true; // ulangi pada hasil final berikutnya
+    setLiveSaveState('Gagal menyimpan draf', true);
+  } finally {
+    liveSaveBusy = false;
+  }
+}
+
+/* Tinggi box transkrip live: 15 / 30 baris / penuh — pilihan disimpan di localStorage */
+const REC_LIVE_LINES_KEY = 'mom-rec-live-lines';
+const REC_LIVE_CHOICES = ['15', '30', '0'];
+
+function loadRecLiveLines() {
+  try {
+    const saved = localStorage.getItem(REC_LIVE_LINES_KEY);
+    if (REC_LIVE_CHOICES.indexOf(saved) !== -1) return saved;
+  } catch (e) { /* localStorage unavailable — use default */ }
+  return '15';
+}
+
+function applyRecLiveLines(lines) {
+  if (REC_LIVE_CHOICES.indexOf(lines) === -1) lines = '15';
+  recEls.live.dataset.lines = lines;
+  if (recEls.liveTools) {
+    Array.prototype.forEach.call(recEls.liveTools.querySelectorAll('[data-lines]'), (btn) => {
+      const on = btn.dataset.lines === lines;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  try { localStorage.setItem(REC_LIVE_LINES_KEY, lines); } catch (e) { /* ignore */ }
+  scrollRecLiveToBottom();
+}
+
+if (recEls.liveTools) {
+  recEls.liveTools.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-lines]');
+    if (!btn || !recEls.liveTools.contains(btn)) return;
+    applyRecLiveLines(btn.dataset.lines);
+  });
+  applyRecLiveLines(loadRecLiveLines());
+}
 
 function formatTimer(sec) {
   const m = Math.floor(sec / 60).toString().padStart(2, '0');
@@ -1619,10 +1842,14 @@ if (!SR) {
     let interim = '';
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const t = event.results[i][0].transcript;
-      if (event.results[i].isFinal) { recFinal += t + ' '; }
+      if (event.results[i].isFinal) {
+        recFinal += t.trim() + '\n'; // satu baris per giliran bicara
+        appendTranscriptLive(t); // otomatis masuk ke kolom transkrip
+      }
       else { interim += t; }
     }
     recEls.live.textContent = (recFinal + interim).trim() || 'Mendengarkan…';
+    scrollRecLiveToBottom();
   };
 
   recognition.onerror = (event) => {
@@ -1644,7 +1871,9 @@ if (!SR) {
 function startRecording() {
   if (!recognition || recognizing) return;
   recFinal = '';
+  recChunks = [];
   recEls.live.textContent = 'Mendengarkan…';
+  scrollRecLiveToBottom();
   recEls.notice.textContent = SR ? '' : recEls.notice.textContent;
   recEls.actions.style.display = 'none';
   recognition.lang = settings.recLang;
@@ -1669,6 +1898,7 @@ function stopRecording() {
   recEls.btn.innerHTML = '<span class="rec-dot"></span> Rekam';
   clearInterval(recTimerInterval);
   if (recFinal.trim()) { recEls.actions.style.display = 'flex'; }
+  flushLiveTranscript(); // simpan segera hasil rekaman terakhir sebagai draf
 }
 
 /* ---------- Impor Dokumen Pendukung (Excel, Word, PDF, teks) ---------- */
@@ -1792,20 +2022,8 @@ async function processImportedFile(file) {
 if (recognition) {
   recEls.btn.addEventListener('click', () => { recognizing ? stopRecording() : startRecording(); });
 
-  recEls.appendBtn.addEventListener('click', () => {
-    const addition = recFinal.trim();
-    if (!addition) return;
-    const existing = els.transkrip.value.trim();
-    els.transkrip.value = existing ? existing + '\n\n' + addition : addition;
-    els.charcount.textContent = els.transkrip.value.length.toLocaleString('id-ID') + ' karakter';
-    recEls.actions.style.display = 'none';
-    recEls.live.textContent = '';
-    recFinal = '';
-    recEls.timer.textContent = '00:00';
-    showToast('Transkrip ditambahkan');
-  });
-
   recEls.discardBtn.addEventListener('click', () => {
+    undoAutoTranscript();
     recFinal = '';
     recEls.live.textContent = '';
     recEls.actions.style.display = 'none';

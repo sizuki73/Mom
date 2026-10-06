@@ -79,10 +79,18 @@
           <button class="btn btn-rec" id="recBtn" type="button"><span class="rec-dot"></span> Rekam</button>
           <span class="rec-timer" id="recTimer">00:00</span>
         </div>
-        <div class="rec-live" id="recLive"></div>
+        <div class="rec-live" id="recLive" data-lines="15"></div>
+        <div class="rec-live-tools" id="recLiveTools">
+          <span class="rec-live-label">Tinggi transkrip</span>
+          <div class="rec-live-toggle" role="group" aria-label="Tinggi transkrip live">
+            <button type="button" data-lines="15" aria-pressed="true">15 baris</button>
+            <button type="button" data-lines="30" aria-pressed="false">30 baris</button>
+            <button type="button" data-lines="0" aria-pressed="false">Penuh</button>
+          </div>
+          <span class="rec-live-state" id="recSaveState" aria-live="polite"></span>
+        </div>
         <div class="recorder-actions" id="recActions" style="display:none;">
-          <button class="btn btn-ghost btn-sm" id="recAppendBtn" type="button">Tambahkan ke Transkrip</button>
-          <button class="btn btn-ghost btn-sm" id="recDiscardBtn" type="button">Buang</button>
+          <button class="btn btn-ghost btn-sm" id="recDiscardBtn" type="button" title="Hapus hasil rekaman yang barusan masuk otomatis ke kolom transkrip">Urungkan Hasil Rekaman</button>
         </div>
         <div class="rec-divider"></div>
         <label class="rec-file-label" for="audioFile">Punya file rekaman? Putar di sini sambil merekam mikrofon untuk ditranskrip</label>
@@ -156,6 +164,7 @@
         <button class="btn btn-ghost" id="downloadPdfBtn" disabled>Unduh PDF</button>
         <button class="btn btn-ghost btn-share" id="sharePdfBtn">📤 Bagikan PDF</button>
         <button class="btn btn-ghost" id="emailBtn">✉️ Email</button>
+        <button class="btn btn-ghost" id="copyWaBtn">📋 Salin Ringkasan</button>
         <button class="btn btn-ghost" id="whatsappBtn">💬 WhatsApp</button>
       </div>
     </div>

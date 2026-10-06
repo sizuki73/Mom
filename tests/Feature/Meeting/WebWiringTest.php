@@ -86,6 +86,56 @@ class WebWiringTest extends TestCase
         );
     }
 
+    public function test_draft_endpoint_creates_draft_meeting_without_dispatching_jobs(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->postJson('/mom/draft', [
+            'title' => 'Rekam Live',
+            'meeting_date' => '2026-10-07',
+            'transcript' => 'Kalimat pertama hasil rekaman.',
+        ]);
+
+        $response->assertOk()->assertJsonStructure(['meeting_id']);
+
+        $meeting = Meeting::findOrFail($response->json('meeting_id'));
+
+        $this->assertSame($user->id, $meeting->user_id);
+        $this->assertSame('draft', $meeting->status);
+        $this->assertSame('Rekam Live', $meeting->title);
+        $this->assertSame('Kalimat pertama hasil rekaman.', $meeting->transcript);
+
+        Queue::assertNothingPushed();
+    }
+
+    public function test_draft_endpoint_requires_authentication(): void
+    {
+        $this->postJson('/mom/draft', ['transcript' => 'Halo'])
+            ->assertUnauthorized();
+    }
+
+    public function test_meeting_save_endpoint_accepts_transcript_only_json(): void
+    {
+        $user = User::factory()->create();
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'status' => 'draft',
+            'title' => 'Draf lama',
+            'transcript' => null,
+        ]);
+
+        $this->actingAs($user)
+            ->postJson("/mom/{$meeting->id}/save", ['transcript' => 'Hasil rekaman lanjutan.'])
+            ->assertOk();
+
+        $meeting->refresh();
+
+        $this->assertSame('Hasil rekaman lanjutan.', $meeting->transcript);
+        $this->assertSame('Draf lama', $meeting->title, 'Field lain tidak boleh ikut terhapus.');
+    }
+
     public function test_quick_summary_endpoint_accepts_transcript_json(): void
     {
         $user = $this->userWithAiConfig();

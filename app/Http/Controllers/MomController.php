@@ -77,6 +77,24 @@ class MomController extends Controller
     }
 
     /**
+     * Buat meeting draft tanpa dispatch job — dipakai simpan transkrip live
+     * selama perekaman berjalan (POST /mom/draft).
+     */
+    public function draft(StoreMeetingRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        unset($data['audio']);
+
+        $meeting = new Meeting($data);
+        $meeting->user_id = $request->user()->id;
+        $meeting->status = 'draft';
+
+        $meeting->save();
+
+        return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
      * Buat meeting baru dari form (+audio opsional) dan jalankan pipeline MoM.
      * Pre-flight konfigurasi AI gagal → 422 tanpa dispatch job.
      */

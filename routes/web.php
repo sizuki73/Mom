@@ -29,6 +29,7 @@ Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
     Route::post('/generate', [MomController::class, 'generate'])->name('generate');
     Route::post('/transcribe', [MomController::class, 'transcribe'])->name('transcribe');
     Route::post('/quick-summary', [MomController::class, 'quickSummary'])->name('quick-summary');
+    Route::post('/draft', [MomController::class, 'draft'])->name('draft');
     Route::get('/{meeting}/status', [MomController::class, 'status'])->name('status');
     Route::post('/{meeting}/transcribe', [MomController::class, 'transcribe'])->name('meeting.transcribe');
     Route::get('/{meeting}/pdf', [MomController::class, 'pdf'])->name('pdf');

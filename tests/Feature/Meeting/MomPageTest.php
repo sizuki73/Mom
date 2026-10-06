@@ -92,4 +92,100 @@ class MomPageTest extends TestCase
         $this->assertNotFalse($bar, 'Elemen progress bar tidak ditemukan.');
         $this->assertGreaterThan($btn, $bar, 'Bar harus berada setelah tombol Transkrip File Audio.');
     }
+
+    public function test_mom_page_contains_rec_live_height_toggle_with_persisted_choice(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee('id="recLive" data-lines="15"', false)
+            ->assertSee('id="recLiveTools"', false)
+            ->assertSee('data-lines="15"', false)
+            ->assertSee('data-lines="30"', false)
+            ->assertSee('data-lines="0"', false);
+
+        $content = (string) $response->getContent();
+        $live = strpos($content, 'id="recLive"');
+        $tools = strpos($content, 'id="recLiveTools"');
+
+        $this->assertNotFalse($live, 'Box transkrip live tidak ditemukan.');
+        $this->assertNotFalse($tools, 'Toggle tinggi transkrip live tidak ditemukan.');
+        $this->assertGreaterThan($live, $tools, 'Toggle harus berada setelah box transkrip live.');
+
+        $momJs = (string) file_get_contents(base_path('public/js/mom.js'));
+        $this->assertStringContainsString('localStorage.setItem(REC_LIVE_LINES_KEY', $momJs, 'Pilihan tinggi transkrip harus disimpan ke localStorage.');
+    }
+
+    public function test_mom_page_appends_final_recording_to_transcript_without_manual_append_button(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee('id="recDiscardBtn"', false)
+            ->assertDontSee('id="recAppendBtn"', false);
+
+        $content = (string) $response->getContent();
+        preg_match('/<div class="recorder-actions" id="recActions".*?<\/div>/s', $content, $m);
+        $this->assertNotEmpty($m, 'Baris aksi rekaman tidak ditemukan.');
+        $this->assertSame(1, substr_count($m[0], '<button'), 'Baris aksi rekaman hanya boleh berisi tombol urungkan (tanpa append manual).');
+
+        $momJs = (string) file_get_contents(base_path('public/js/mom.js'));
+        $this->assertStringContainsString('appendTranscriptLive(t)', $momJs, 'Hasil final rekaman harus otomatis masuk ke kolom transkrip.');
+        $this->assertStringContainsString('els.transkrip.scrollTop = els.transkrip.scrollHeight', $momJs, 'Kolom transkrip harus di-scroll ke bawah setelah hasil rekaman masuk.');
+        $this->assertStringContainsString('undoAutoTranscript()', $momJs, 'Hasil rekaman otomatis harus bisa diurungkan.');
+        $this->assertStringContainsString("t.trim() + '\\n'", $momJs, 'Tiap hasil final dipisah baris baru per giliran bicara.');
+
+        $momCss = (string) file_get_contents(base_path('public/css/mom.css'));
+        $this->assertStringContainsString('white-space: pre-line', $momCss, 'Kotak transkrip live harus ikut menampilkan baris baru per giliran bicara.');
+    }
+
+    public function test_whatsapp_button_sends_section_16_summary(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk();
+
+        $momJs = (string) file_get_contents(base_path('public/js/mom.js'));
+
+        $this->assertStringContainsString('extractMomSection(rawMarkdown, 16)', $momJs, 'Tombol WhatsApp harus mengirim isi bagian 16.');
+        $this->assertStringContainsString('function markdownToPlain', $momJs, 'Isi bagian harus dirapikan jadi teks siap kirim.');
+        $this->assertStringNotContainsString('PDF menyusul dilampirkan manual', $momJs, 'Pesan generik lama tidak boleh terkirim lagi.');
+
+        // Bagian 16 wajib ada di SOP prompt agar selalu tersedia pada hasil generate.
+        $this->assertStringContainsString(
+            '## 16. RINGKASAN OTOMATIS UNTUK WHATSAPP',
+            (string) file_get_contents(base_path('app/Services/PromptBuilder.php'))
+        );
+    }
+
+    public function test_copy_whatsapp_summary_button_sits_next_to_whatsapp_button(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()
+            ->assertSee('id="copyWaBtn"', false)
+            ->assertSee('id="whatsappBtn"', false);
+
+        $content = (string) $response->getContent();
+        $copy = strpos($content, 'id="copyWaBtn"');
+        $wa = strpos($content, 'id="whatsappBtn"');
+
+        $this->assertNotFalse($copy, 'Tombol salin ringkasan tidak ditemukan.');
+        $this->assertNotFalse($wa, 'Tombol WhatsApp tidak ditemukan.');
+        $this->assertLessThan($wa, $copy, 'Tombol salin harus bersebelahan dan mendahului tombol WhatsApp.');
+
+        $momJs = (string) file_get_contents(base_path('public/js/mom.js'));
+
+        $this->assertStringContainsString("getElementById('copyWaBtn')", $momJs, 'Handler tombol salin harus ada di mom.js.');
+        $this->assertStringContainsString('navigator.clipboard.writeText(summary)', $momJs, 'Tombol salin harus menyalin teks yang sama ke clipboard.');
+        $this->assertSame(2, substr_count($momJs, 'requireWhatsappSummary();'), 'Kedua tombol harus memakai ringkasan bagian 16 yang sama.');
+    }
 }
