@@ -22,10 +22,15 @@ class ProviderCatalog
     public const string AUDIO_INCLUDE_PATTERN = '/whisper|transcribe/i';
 
     /**
+     * Query string OpenRouter untuk daftar model yang mendukung output transkripsi.
+     */
+    public const string STT_MODEL_QUERY = 'output_modalities=transcription';
+
+    /**
      * @var array<string, array{label: string, base: string, stt_strategy: string, stt_models?: list<string>}>
      */
     public const array PROVIDERS = [
-        'openrouter' => ['label' => 'OpenRouter', 'base' => 'https://openrouter.ai/api/v1', 'stt_strategy' => 'none'],
+        'openrouter' => ['label' => 'OpenRouter', 'base' => 'https://openrouter.ai/api/v1', 'stt_strategy' => 'output_modality'],
         '9router' => ['label' => '9Router', 'base' => 'http://localhost:20128/v1', 'stt_strategy' => 'endpoint'],
         'opencode' => ['label' => 'OpenCode Zen', 'base' => 'https://opencode.ai/zen/v1', 'stt_strategy' => 'none'],
         'groq' => ['label' => 'Groq', 'base' => 'https://api.groq.com/openai/v1', 'stt_strategy' => 'keyword'],

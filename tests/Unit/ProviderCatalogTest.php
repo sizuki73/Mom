@@ -30,7 +30,7 @@ class ProviderCatalogTest extends TestCase
         $this->assertTrue(ProviderCatalog::supportsStt('groq'));
         $this->assertTrue(ProviderCatalog::supportsStt('kustom'));
         $this->assertTrue(ProviderCatalog::supportsStt('gemini'));
-        $this->assertFalse(ProviderCatalog::supportsStt('openrouter'));
+        $this->assertTrue(ProviderCatalog::supportsStt('openrouter'));
         $this->assertFalse(ProviderCatalog::supportsStt('opencode'));
         $this->assertTrue(ProviderCatalog::supportsStt('unknown-id'));
     }
@@ -62,7 +62,7 @@ class ProviderCatalogTest extends TestCase
     {
         $this->assertSame('endpoint', ProviderCatalog::sttStrategy('9router'));
         $this->assertSame('keyword', ProviderCatalog::sttStrategy('groq'));
-        $this->assertSame('none', ProviderCatalog::sttStrategy('openrouter'));
+        $this->assertSame('output_modality', ProviderCatalog::sttStrategy('openrouter'));
         $this->assertSame('none', ProviderCatalog::sttStrategy('opencode'));
         $this->assertSame('static', ProviderCatalog::sttStrategy('gemini'));
         $this->assertSame('probe', ProviderCatalog::sttStrategy('kustom'));
@@ -94,7 +94,7 @@ class ProviderCatalogTest extends TestCase
 
         $this->assertSame(['openrouter', '9router', 'opencode', 'groq', 'gemini', 'kustom'], array_column($all, 'id'));
         $this->assertSame('OpenRouter', $all[0]['label']);
-        $this->assertSame('none', $all[0]['stt_strategy']);
+        $this->assertSame('output_modality', $all[0]['stt_strategy']);
         $this->assertSame('endpoint', $all[1]['stt_strategy']);
         $this->assertSame('probe', $all[5]['stt_strategy']);
     }

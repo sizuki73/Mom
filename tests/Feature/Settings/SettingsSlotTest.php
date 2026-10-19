@@ -192,11 +192,11 @@ class SettingsSlotTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->postJson('/settings', ['provider_stt' => 'openrouter'])->assertOk();
+        $this->actingAs($user)->postJson('/settings', ['provider_stt' => 'opencode'])->assertOk();
 
         $this->actingAs($user)->getJson('/settings')
             ->assertOk()
-            ->assertJsonPath('data.provider_stt', 'openrouter')
+            ->assertJsonPath('data.provider_stt', 'opencode')
             ->assertJsonPath('data.stt_supported', false);
     }
 
@@ -342,7 +342,7 @@ class SettingsSlotTest extends TestCase
 
         Http::fake();
 
-        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://openrouter.ai/api/v1'))
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://opencode.ai/zen/v1'))
             ->assertOk()
             ->assertJsonPath('data.models', [])
             ->assertJsonPath('data.manual', true)
