@@ -52,6 +52,7 @@ Temuan eksplorasi & fakta terverifikasi (2026-10-06):
 - `ConnectionException` → `connectionError($label)` (pola lama); non-2xx → `upstreamError($status, $label)` (pola lama).
 - Branch `none`/`static`/`keyword`/`endpoint`/`probe` tidak berubah. Karena strategy tidak lagi `'none'`, flag `unsupported` tidak pernah terkirim untuk openrouter.
 - Base wajib `openrouter.ai` agar strategy aktif (ditentukan `detect($base)`, perilaku lama) — preset provider di UI sudah mengisi `https://openrouter.ai/api/v1`, normalisasi `normalizeBase()` mempertahankannya.
+- Penunjuk implementasi (`SettingsController.php`): sisipkan cabang `output_modality` setelah cabang `static` (baris ~177) dan ubah baris 179 menjadi `match` agar `/models/stt` tidak dipakai untuk openrouter — `'keyword' => "{$base}/models"`, `'output_modality' => "{$base}/models?".ProviderCatalog::STT_MODEL_QUERY`, `default => "{$base}/models/stt"`. Filter keyword (baris 202) tetap hanya `keyword`; blok 404/405 hanya `endpoint|probe`.
 
 ### 3. `SettingsController::testStt()` — cabang baru `output_modality` (ping nyata)
 
@@ -60,6 +61,7 @@ Temuan eksplorasi & fakta terverifikasi (2026-10-06):
 3. `POST {base}/audio/transcriptions` multipart (Bearer `stt_api_key`): `file` (`silence.wav`), `model` = `stt_model`, `response_format=json`. Tanpa `language` (hindari salah deteksi pada senyap).
 4. `2xx` → `[true, 'STT OK.']`; non-2xx → `[false, "STT gagal (HTTP {status})."]`; `ConnectionException` → `connectionError($label)`.
 - Timeout memakai `clientWithKey()` yang ada (10 dtk) — cukup untuk audio 1 detik.
+- Penunjuk implementasi: cabang `output_modality` ditaruh **sebelum** blok `GET {$base}/models/stt` (baris ~290) agar tidak 404; struktur return mengikuti `array{0: bool, 1: string}` seperti `testChat`/`testStt` yang ada.
 
 ### 4. Alur pemakaian (tanpa perubahan kode frontend)
 
@@ -84,7 +86,7 @@ Catatan operasional (tindakan user, bukan kode): pastikan **key slot STT = key O
 
 - **Unit `ProviderCatalogTest`** (update + tambah):
   1. `openrouter` strategy = `'output_modality'`, `supportsStt('openrouter')` = true.
-  2. Sesuaikan assertion lama `test_all_exposes_*` baris `$all[0]['stt_strategy'] === 'none'` → `'output_modality'` (posisi/probe lainnya tetap).
+  2. Sesuaikan assertion lama: `test_stt_strategy_per_provider` (baris 65, `sttStrategy('openrouter') === 'none'` → `'output_modality'`) dan `test_all_exposes_*` (baris 97, `$all[0]['stt_strategy'] === 'none'` → `'output_modality'`; posisi/probe lainnya tetap).
 - **Feature `SettingsSlotTest`** (`Http::fake`):
   3. `models_stt_openrouter_lists_transcription_models` — fake `GET *models?output_modalities=transcription` 200 `{data:[{id:...}]}` → `data.models` berisi id, `manual=false`, `unsupported` absen.
   4. `test_stt_openrouter_requires_model` — `stt_model` null → `stt=false`, pesan `Pilih model STT dulu.`, `Http::assertNothingSent()`.
