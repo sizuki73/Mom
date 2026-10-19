@@ -176,7 +176,11 @@ class SettingsController extends Controller
             ]);
         }
 
-        $path = $strategy === 'keyword' ? "{$base}/models" : "{$base}/models/stt";
+        $path = match ($strategy) {
+            'keyword' => "{$base}/models",
+            'output_modality' => "{$base}/models?".ProviderCatalog::STT_MODEL_QUERY,
+            default => "{$base}/models/stt",
+        };
 
         try {
             $response = $this->clientWithKey($key)->get($path);

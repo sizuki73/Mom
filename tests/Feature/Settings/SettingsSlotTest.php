@@ -316,6 +316,54 @@ class SettingsSlotTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->url() === 'http://localhost:20128/v1/models/stt');
     }
 
+    public function test_models_stt_output_modality_lists_all_transcription_models(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [
+            ['id' => 'openai/whisper-large-v3-turbo'],
+            ['id' => 'google/chirp-3'],
+            ['id' => 'deepgram/nova-3'],
+        ]])]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://openrouter.ai/api/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['openai/whisper-large-v3-turbo', 'google/chirp-3', 'deepgram/nova-3'])
+            ->assertJsonPath('data.manual', false)
+            ->assertJsonMissingPath('data.unsupported');
+
+        Http::assertSent(fn (Request $r): bool => $r->url() === 'https://openrouter.ai/api/v1/models?output_modalities=transcription');
+    }
+
+    public function test_models_stt_output_modality_ignores_entries_without_id(): void
+    {
+        $user = User::factory()->create();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'a'], ['name' => 'x'], []]])]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://openrouter.ai/api/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['a'])
+            ->assertJsonPath('data.manual', false);
+
+        Http::assertSent(fn (Request $r): bool => $r->url() === 'https://openrouter.ai/api/v1/models?output_modalities=transcription');
+    }
+
+    public function test_models_stt_output_modality_follows_base_not_provider_dropdown(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', ['provider_stt' => '9router'])->assertOk();
+
+        Http::fake(['*' => Http::response(['data' => [['id' => 'openai/whisper-1']]])]);
+
+        $this->actingAs($user)->getJson('/settings/models/stt?base_url='.urlencode('https://openrouter.ai/api/v1'))
+            ->assertOk()
+            ->assertJsonPath('data.models', ['openai/whisper-1']);
+
+        Http::assertSent(fn (Request $r): bool => $r->url() === 'https://openrouter.ai/api/v1/models?output_modalities=transcription');
+    }
+
     public function test_models_stt_keyword_strategy_filters_audio_ids(): void
     {
         $user = User::factory()->create();
