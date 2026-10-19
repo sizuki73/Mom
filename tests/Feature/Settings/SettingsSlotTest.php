@@ -364,6 +364,83 @@ class SettingsSlotTest extends TestCase
         Http::assertSent(fn (Request $r): bool => $r->url() === 'https://openrouter.ai/api/v1/models?output_modalities=transcription');
     }
 
+    public function test_stt_output_modality_requires_model_without_http_call(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_stt' => 'openrouter',
+            'stt_base_url' => 'https://openrouter.ai/api/v1',
+            'stt_api_key' => 'sk-or-test',
+        ])->assertOk();
+
+        Http::fake();
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('data.stt', false)
+            ->assertJsonPath('data.stt_message', 'Pilih model STT dulu.');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_stt_output_modality_pings_transcription_endpoint(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_stt' => 'openrouter',
+            'stt_base_url' => 'https://openrouter.ai/api/v1',
+            'stt_api_key' => 'sk-or-test',
+            'stt_model' => 'openai/whisper-large-v3-turbo',
+        ])->assertOk();
+
+        Http::fake(['*' => Http::response(['text' => ''])]);
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('data.stt', true)
+            ->assertJsonPath('data.stt_message', 'STT OK.');
+
+        Http::assertSent(function (Request $r): bool {
+            $parts = collect($r->data())->keyBy('name');
+
+            return $r->method() === 'POST'
+                && $r->url() === 'https://openrouter.ai/api/v1/audio/transcriptions'
+                && $r->hasHeader('Authorization', 'Bearer sk-or-test')
+                && ($parts['model']['contents'] ?? null) === 'openai/whisper-large-v3-turbo'
+                && ($parts['response_format']['contents'] ?? null) === 'json'
+                && ($parts['file']['filename'] ?? null) === 'silence.wav'
+                && strlen((string) ($parts['file']['contents'] ?? '')) === 32044;
+        });
+    }
+
+    public function test_stt_output_modality_reports_http_status_and_connection_error(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'provider_stt' => 'openrouter',
+            'stt_base_url' => 'https://openrouter.ai/api/v1',
+            'stt_api_key' => 'sk-or-salah',
+            'stt_model' => 'openai/whisper-1',
+        ])->assertOk();
+
+        Http::fake(['*' => Http::response(['error' => 'Unauthorized'], 401)]);
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('data.stt', false)
+            ->assertJsonPath('data.stt_message', 'STT gagal (HTTP 401).');
+
+        Http::fake(fn () => throw new ConnectionException('cURL error 7: Connection refused'));
+
+        $this->actingAs($user)->postJson('/settings/test')
+            ->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Koneksi ke OpenRouter gagal — periksa Base URL & API Key.');
+    }
+
     public function test_models_stt_keyword_strategy_filters_audio_ids(): void
     {
         $user = User::factory()->create();

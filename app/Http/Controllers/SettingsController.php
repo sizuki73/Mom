@@ -283,6 +283,24 @@ class SettingsController extends Controller
      */
     private function testStt(AiSetting $setting, string $base): array
     {
+        if (ProviderCatalog::sttStrategy(ProviderCatalog::detect($base)) === 'output_modality') {
+            $model = trim((string) ($setting->stt_model ?? ''));
+
+            if ($model === '') {
+                return [false, 'Pilih model STT dulu.'];
+            }
+
+            $response = $this->client($setting, 'stt')->asMultipart()->post("{$base}/audio/transcriptions", [
+                ['name' => 'model', 'contents' => $model],
+                ['name' => 'response_format', 'contents' => 'json'],
+                ['name' => 'file', 'contents' => $this->silentWav(), 'filename' => 'silence.wav'],
+            ]);
+
+            return $response->successful()
+                ? [true, 'STT OK.']
+                : [false, "STT gagal (HTTP {$response->status()})."];
+        }
+
         if (ProviderCatalog::sttStrategy(ProviderCatalog::detect($base)) === 'static') {
             $response = $this->client($setting, 'stt')->get("{$base}/models");
 
@@ -302,6 +320,21 @@ class SettingsController extends Controller
         }
 
         return [false, "STT gagal (HTTP {$response->status()})."];
+    }
+
+    /**
+     * WAV senyap (PCM mono 16-bit) untuk ping endpoint transkripsi.
+     */
+    private function silentWav(int $seconds = 1, int $sampleRate = 16000): string
+    {
+        $samples = str_repeat("\x00\x00", $sampleRate * $seconds);
+        $dataSize = strlen($samples);
+
+        return 'RIFF'.pack('V', 36 + $dataSize).'WAVEfmt '
+            .pack('V', 16).pack('v', 1).pack('v', 1)
+            .pack('V', $sampleRate).pack('V', $sampleRate * 2)
+            .pack('v', 2).pack('v', 16)
+            .'data'.pack('V', $dataSize).$samples;
     }
 
     private function client(AiSetting $setting, string $slot): PendingRequest
