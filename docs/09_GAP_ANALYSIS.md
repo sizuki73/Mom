@@ -55,8 +55,8 @@ Pemisahan queue `transcribe`/`generate` dan dukungan settings OpenRouter STT tel
 
 ## Urutan tindak lanjut
 
-1. Fase 0: buktikan environment/CI dan operasi queue; rapikan distribusi artefak, instruksi dev, serta metadata runtime.
-2. Putuskan storage/retensi/idempotency melalui [ADR](adr/README.md).
+1. Fase 0: buktikan environment/CI dan operasi queue; rapikan distribusi artefak, instruksi dev, serta metadata runtime. **Sebagian selesai** — `dev.bat` memakai queue bernama dan CI Actions berjalan.
+2. Putuskan storage/retensi/idempotency melalui [ADR](adr/README.md). **Selesai untuk Fase 1** — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted. Concurrency worker, error policy, dan retensi audio untuk playback Fase 2 masih terbuka.
 3. Fase 1: persistent chunk, retry per chunk, finalizer, serta recovery test.
 4. Fase berikutnya: timestamp, analisis AI terbatas, entity intelligence, lalu retrieval.
 

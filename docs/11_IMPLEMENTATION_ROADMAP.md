@@ -40,7 +40,7 @@ Deliverable kecil:
 
 ## Fase 1 — Resumable audio processing (prioritas utama)
 
-**Prerequisite:** fase 0 dan ADR storage/retensi/state/claim identity. Jangan mulai migration final sebelum keputusan ini cukup jelas.
+**Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted. Skema tabel final, concurrency worker, dan kontrak resume masih perlu dieksplorasi sebelum migration ditulis.
 
 Urutan delivery:
 

@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADR)
 
-Status: panduan pencatatan keputusan; belum ada ADR bernomor yang diterima pada baseline dokumentasi ini.
+Status: panduan pencatatan keputusan; dua keputusan Fase 1 sudah diterima (lihat indeks).
 
 ADR menyimpan **alasan keputusan**, bukan menduplikasi implementasi AS-IS atau menggantikan rencana task. Persetujuan roadmap/dokumentasi tidak otomatis berarti seluruh pilihan teknis di dalamnya telah diterima.
 
@@ -21,18 +21,23 @@ Status keputusan: `Proposed`, `Accepted`, `Rejected`, `Superseded`. Status imple
 
 ## Indeks
 
-Belum ada keputusan bernomor. Setelah dibuat, isi indeks dengan nomor, judul, status keputusan, status implementasi, tanggal, dan link file.
+| No | Judul | Status keputusan | Status implementasi | Tanggal |
+|---|---|---|---|---|
+| 0001 | [Storage dan retensi artefak audio](0001-storage-dan-retensi-artefak.md) | Accepted | belum dimulai | 2026-10-20 |
+| 0002 | [Identitas run transkripsi, chunk, dan state pipeline](0002-identitas-run-chunk-dan-state.md) | Accepted | belum dimulai | 2026-10-20 |
+
+Keduanya disetujui pemilik repository pada 20 Oktober 2026, sebelum implementasi Fase 1 dimulai. Isi keputusan dan alasannya ada di masing-masing file; ringkasan di sini bukan pengganti.
 
 ## Agenda keputusan yang disarankan
 
-| Topik | Fase | Input minimum sebelum diputuskan |
-|---|---|---|
-| Storage/retensi original dan chunk | 1 | Kapasitas disk, recovery, kebutuhan playback, backup, akses worker |
-| Run/chunk identity dan status kompatibel | 1 | Caller status/UI/API, concurrent upload, retry/claim/finalizer |
-| Queue/concurrency dan error policy | 0–1 | PCNTL/process manager, lease, provider quota, biaya duplicate request |
-| Timestamp/diarization/overlap | 2 | Provider capability dan corpus uji berizin |
-| Structured extraction + review | 3–4 | Schema/versioning, source attribution, edit manusia, format bisnis |
-| Retrieval dan authorization | 5 | Scope tenant/owner/admin, retensi, kualitas search, volume data |
-| CI dan database/worker verification | 0 | Platform target dan failure matrix |
+| Topik | Fase | Status | Input minimum sebelum diputuskan |
+|---|---|---|---|
+| Storage/retensi original dan chunk | 1 | Accepted — [ADR 0001](0001-storage-dan-retensi-artefak.md) | — |
+| Run/chunk identity dan status kompatibel | 1 | Accepted — [ADR 0002](0002-identitas-run-chunk-dan-state.md) | — |
+| Queue/concurrency dan error policy | 0–1 | Belum diputuskan | PCNTL/process manager, lease, provider quota, biaya duplicate request |
+| Timestamp/diarization/overlap | 2 | Belum diputuskan | Provider capability dan corpus uji berizin |
+| Structured extraction + review | 3–4 | Belum diputuskan | Schema/versioning, source attribution, edit manusia, format bisnis |
+| Retrieval dan authorization | 5 | Belum diputuskan | Scope tenant/owner/admin, retensi, kualitas search, volume data |
+| CI dan database/worker verification | 0 | Sebagian (CI Actions sudah ada) | Platform target dan failure matrix |
 
 Lihat [Target Architecture](../10_TARGET_ARCHITECTURE.md) dan [Roadmap](../11_IMPLEMENTATION_ROADMAP.md). Agenda ini bukan pilihan teknologi yang sudah disetujui.
