@@ -19,18 +19,18 @@ Eksperimen kualitas fase 3 boleh memakai transcript yang ada, tetapi produksi tr
 
 ## Fase 0 — Engineering baseline
 
-**Status:** dokumentasi dan baseline test lokal tersedia; kesiapan operasional/CI belum ditutup seluruhnya.
+**Status:** baseline test lokal, CI, dan triage keamanan tersedia; kesiapan operasional produksi belum ditutup seluruhnya.
 
 Deliverable kecil:
 
 - [x] Inventarisasi source baseline, route, model, job, service, migration, dan test.
 - [x] Jalankan suite lokal dan catat bukti di [Initial Audit](audits/INITIAL_AUDIT.md).
 - [x] Pisahkan dokumentasi kondisi aktual, target, dan gap.
-- [ ] Selaraskan `dev.bat`, konfigurasi contoh, worker named queue, timeout efektif, dan retry_after.
+- [x] Selaraskan `dev.bat`, konfigurasi contoh, worker named queue, timeout efektif, dan retry_after.
 - [ ] Verifikasi environment produksi/worker: versi PHP, extension PCNTL, PATH binary, config cache, supervisor/cron dan restart grace period.
-- [ ] Tentukan CI yang menjalankan dependency checks, PHPUnit, sintaks JS, serta test database/worker yang diperlukan.
+- [x] Tentukan CI yang menjalankan dependency checks, PHPUnit, sintaks JS, serta test database/worker yang diperlukan. — CI Actions berjalan; uji dua worker dan engine database deployment belum.
 - [ ] Tetapkan packaging audit tanpa secret/runtime data dan prosedur backup/restore teruji.
-- [ ] Triage keamanan egress/proxy/API throttle dan konsistensi helper provider.
+- [x] Triage keamanan egress/proxy/API throttle dan konsistensi helper provider. — SSRF Base URL ditangani ([ADR 0005](adr/0005-validasi-base-url-provider.md)); trust proxy dan throttle API login masih terbuka.
 
 **Acceptance:** setup developer dapat diulang; job kedua queue dikonsumsi; tidak ada lease expiry saat job masih valid; bukti test tidak bergantung cache lama; artefak distribusi telah diperiksa.
 
@@ -42,7 +42,7 @@ Deliverable kecil:
 
 **Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted.
 
-**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, dan retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API. Yang belum: sweep artefak orphan dan penjadwalan recovery otomatis.
+**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API, dan kebijakan retry transient/permanent ([ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md)). Yang belum: sweep artefak orphan dan penjadwalan recovery otomatis.
 
 Urutan delivery:
 

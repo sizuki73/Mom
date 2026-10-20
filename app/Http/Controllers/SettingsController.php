@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InvalidBaseUrlException;
 use App\Http\Requests\SettingsRequest;
 use App\Models\AiSetting;
+use App\Services\BaseUrlValidator;
 use App\Services\ProviderCatalog;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -87,11 +89,16 @@ class SettingsController extends Controller
 
         $baseParam = $this->nonEmptyParam($creds['base_url'] ?? null);
         $key = $this->nonEmptyParam($creds['api_key'] ?? null) ?? $setting->api_key;
-        $base = $this->baseFromRaw($baseParam ?? $setting->base_url);
 
         $label = $baseParam !== null
             ? ProviderCatalog::label(ProviderCatalog::detect($baseParam))
             : ProviderCatalog::labelFor($setting, 'chat');
+
+        try {
+            $base = $this->baseFromRaw($baseParam ?? $setting->base_url);
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
+        }
 
         if ($base === null) {
             return $this->connectionError($label);
@@ -101,6 +108,8 @@ class SettingsController extends Controller
             $response = $this->clientWithKey($key)->get("{$base}/models");
         } catch (ConnectionException) {
             return $this->connectionError($label);
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
         }
 
         if ($response->failed()) {
@@ -150,11 +159,16 @@ class SettingsController extends Controller
 
         $baseParam = $this->nonEmptyParam($creds['base_url'] ?? null);
         $key = $this->nonEmptyParam($creds['api_key'] ?? null) ?? $setting->stt_api_key;
-        $base = $this->baseFromRaw($baseParam ?? $setting->stt_base_url);
 
         $label = $baseParam !== null
             ? ProviderCatalog::label(ProviderCatalog::detect($baseParam))
             : ProviderCatalog::labelFor($setting, 'stt');
+
+        try {
+            $base = $this->baseFromRaw($baseParam ?? $setting->stt_base_url);
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
+        }
 
         if ($base === null) {
             return $this->connectionError($label);
@@ -186,6 +200,8 @@ class SettingsController extends Controller
             $response = $this->clientWithKey($key)->get($path);
         } catch (ConnectionException) {
             return $this->connectionError($label);
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
         }
 
         if ($strategy === 'endpoint' || $strategy === 'probe') {
@@ -222,28 +238,36 @@ class SettingsController extends Controller
     {
         $setting = AiSetting::forUser($request->user());
 
-        $chatBase = $this->base($setting, 'chat');
+        try {
+            $chatBase = $this->base($setting, 'chat');
 
-        if ($chatBase === null) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
-        }
+            if ($chatBase === null) {
+                return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+            }
 
-        $sttBase = $this->base($setting, 'stt');
+            $sttBase = $this->base($setting, 'stt');
 
-        if ($sttBase === null) {
-            return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
+            if ($sttBase === null) {
+                return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
+            }
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
         }
 
         try {
             [$chat, $chatMessage] = $this->testChat($setting, $chatBase);
         } catch (ConnectionException) {
             return $this->connectionError(ProviderCatalog::labelFor($setting, 'chat'));
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
         }
 
         try {
             [$stt, $sttMessage] = $this->testStt($setting, $sttBase);
         } catch (ConnectionException) {
             return $this->connectionError(ProviderCatalog::labelFor($setting, 'stt'));
+        } catch (InvalidBaseUrlException $e) {
+            return $this->invalidBaseUrl($e);
         }
 
         return response()->json([
@@ -344,7 +368,7 @@ class SettingsController extends Controller
 
     private function clientWithKey(?string $key): PendingRequest
     {
-        $client = Http::timeout(10);
+        $client = Http::timeout(10)->withOptions(BaseUrlValidator::redirectGuard());
 
         if ($key !== null && $key !== '') {
             $client = $client->withToken($key);
@@ -369,6 +393,8 @@ class SettingsController extends Controller
 
     /**
      * rtrim '/' lalu tambah '/v1' kecuali path sudah berversi; null bila base kosong.
+     *
+     * @throws InvalidBaseUrlException bila alamat tujuan tidak diizinkan
      */
     private function baseFromRaw(mixed $raw): ?string
     {
@@ -377,6 +403,8 @@ class SettingsController extends Controller
         if ($base === '') {
             return null;
         }
+
+        BaseUrlValidator::assertUsable($base);
 
         return ProviderCatalog::normalizeBase($base);
     }
@@ -454,6 +482,17 @@ class SettingsController extends Controller
         return response()->json([
             'success' => false,
             'message' => "Permintaan ke {$label} gagal (HTTP {$status}).",
+        ]);
+    }
+
+    /**
+     * Alamat tujuan ditolak; pesan aman tanpa membocorkan nilai key.
+     */
+    private function invalidBaseUrl(InvalidBaseUrlException $e): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => $e->getMessage(),
         ]);
     }
 }

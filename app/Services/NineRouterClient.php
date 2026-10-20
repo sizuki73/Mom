@@ -47,6 +47,13 @@ class NineRouterClient
         $sttRaw = trim((string) ($setting->stt_base_url ?? ''));
         $this->sttBaseUrl = ProviderCatalog::normalizeBase($sttRaw === '' ? $setting->base_url : $sttRaw);
 
+        // Pengaturan lama bisa saja menyimpan alamat yang kini dilarang.
+        BaseUrlValidator::assertUsable($this->baseUrl);
+
+        if ($sttRaw !== '') {
+            BaseUrlValidator::assertUsable($this->sttBaseUrl);
+        }
+
         $this->chatLabel = ProviderCatalog::labelFor($setting, 'chat');
         $this->sttLabel = ProviderCatalog::labelFor($setting, 'stt');
     }
@@ -346,7 +353,9 @@ class NineRouterClient
             ? (string) ($this->setting->stt_api_key ?? '')
             : (string) $this->setting->api_key;
 
-        return Http::timeout($timeout)->withToken($key);
+        return Http::timeout($timeout)
+            ->withToken($key)
+            ->withOptions(BaseUrlValidator::redirectGuard());
     }
 
     /**
@@ -383,7 +392,10 @@ class NineRouterClient
                 default => 'layanan AI menolak permintaan',
             };
 
-            throw new NineRouterException("Permintaan ke {$label} gagal (HTTP {$status}): {$cause}.");
+            throw NineRouterException::fromHttpStatus(
+                $status,
+                "Permintaan ke {$label} gagal (HTTP {$status}): {$cause}.",
+            );
         }
     }
 

@@ -21,13 +21,16 @@ Import dokumen adalah ekstraksi teks di browser. Teks tersebut kemudian dapat di
 | Meeting | Owner atau admin melalui `Meeting::isVisibleTo()`; akses tak berhak umumnya 404 |
 | Mutasi/upload | `StoreMeetingRequest::authorize()` memeriksa route meeting sebelum validasi |
 | Key AI | Encrypted casts dan hidden fields; respons settings memakai masking |
-| Storage | Disk local berakar di `storage/app/private`; unduhan controller memeriksa akses |
+| Base URL provider | Divalidasi `BaseUrlValidator` saat disimpan dan saat dipakai; alamat privat/metadata ditolak, `localhost`/`127.0.0.1` diizinkan untuk router lokal; redirect diperiksa per hop (ADR 0005) |
+| Storage | Disk local berakar di `storage/app/private`; unduhan controller memeriksa `Meeting::isVisibleTo()` |
 | Render browser | Markdown disanitasi DOMPurify; bila sanitizer tidak tersedia, tampilkan teks mentah |
 | PDF | CommonMark strip HTML/unsafe links; remote fetching DomPDF dimatikan |
 
-Sumber: [web routes](../routes/web.php), [API routes](../routes/api.php), [bootstrap](../bootstrap/app.php), [Meeting](../app/Models/Meeting.php), [StoreMeetingRequest](../app/Http/Requests/StoreMeetingRequest.php), [AiSetting](../app/Models/AiSetting.php), [mom.js](../public/js/mom.js), [MomPdfGenerator](../app/Services/MomPdfGenerator.php).
+Sumber: [web routes](../routes/web.php), [API routes](../routes/api.php), [bootstrap](../bootstrap/app.php), [Meeting](../app/Models/Meeting.php), [StoreMeetingRequest](../app/Http/Requests/StoreMeetingRequest.php), [AiSetting](../app/Models/AiSetting.php), [BaseUrlValidator](../app/Services/BaseUrlValidator.php), [mom.js](../public/js/mom.js), [MomPdfGenerator](../app/Services/MomPdfGenerator.php).
 
 Admin dapat mengakses dan mengubah meeting user lain. Itu perilaku sekarang, bukan kebocoran tenant yang telah diuji. Jika tenant organisasi ditambahkan, model akses ini harus ditinjau ulang secara eksplisit.
+
+**Batas yang diakui pada proteksi SSRF:** nama host (bukan IP literal) tidak dipecah ke alamat di dalam proses server. Host yang dipetakan operator ke alamat privat tetap dapat dijangkau. Allowlist operator adalah tindak lanjut yang tercatat di [ADR 0005](adr/0005-validasi-base-url-provider.md).
 
 ## Secret dan artefak distribusi
 
@@ -47,7 +50,7 @@ Belum ada kebijakan retensi tersimpan, scheduler cleanup, inventory orphan, atau
 
 Temuan berikut berasal dari struktur kode, bukan eksploitasi yang telah dibuktikan:
 
-1. **Base URL yang dikendalikan user.** `SettingsRequest` memvalidasi panjang/tipe string, bukan allowlist jaringan. Server kemudian mengirim HTTP ke URL itu. Evaluasi skema, egress, redirect, DNS/private network, serta kebutuhan sah router lokal sebelum menerapkan kontrol SSRF. Jangan melarang semua alamat internal tanpa mempertimbangkan 9Router.
+1. **Base URL yang dikendalikan user.** ~~`SettingsRequest` hanya memvalidasi panjang/tipe string.~~ **Sebagian selesai** — [BaseUrlValidator](../app/Services/BaseUrlValidator.php) kini menolak skema selain http/https, kredensial dalam URL, alamat privat/metadata, dan validate ulang setiap tujuan redirect ([ADR 0005](adr/0005-validasi-base-url-provider.md)). Sisa: allowlist operator untuk router internal berbasis nama host, dan pembatasan redirect berbasis host asal.
 2. **Trust proxy luas.** `trustProxies(at: '*')` memerlukan deployment yang benar-benar berada di belakang proxy terpercaya dan akses origin yang sesuai. Jangan menganggap header forwarded selalu berasal dari sumber tepercaya.
 3. **Rate limit API login.** Route API login tidak memiliki throttle eksplisit yang sama dengan web; kebijakan gateway/runtime belum diverifikasi.
 4. **Penghapusan file vs cascade.** Tentukan cleanup berbasis ownership dan retensi, termasuk user deletion, regenerate PDF, dan hard-killed jobs.
@@ -66,6 +69,6 @@ Prioritas dan scope tindak lanjut berada di [Gap Analysis](09_GAP_ANALYSIS.md). 
 
 ## Verifikasi yang relevan
 
-Tes existing: [LoginTest](../tests/Feature/Auth/LoginTest.php), [AccountActivationTest](../tests/Feature/Auth/AccountActivationTest.php), [UserManagementTest](../tests/Feature/Admin/UserManagementTest.php), [ApiAuthTest](../tests/Feature/Api/ApiAuthTest.php), [ApiMeetingTest](../tests/Feature/Api/ApiMeetingTest.php), [MeetingCrudTest](../tests/Feature/Meeting/MeetingCrudTest.php), [TrustProxyTest](../tests/Feature/TrustProxyTest.php).
+Tes existing: [LoginTest](../tests/Feature/Auth/LoginTest.php), [AccountActivationTest](../tests/Feature/Auth/AccountActivationTest.php), [UserManagementTest](../tests/Feature/Admin/UserManagementTest.php), [ApiAuthTest](../tests/Feature/Api/ApiAuthTest.php), [ApiMeetingTest](../tests/Feature/Api/ApiMeetingTest.php), [MeetingCrudTest](../tests/Feature/Meeting/MeetingCrudTest.php), [TrustProxyTest](../tests/Feature/TrustProxyTest.php), [BaseUrlValidatorTest](../tests/Unit/BaseUrlValidatorTest.php), [BaseUrlGuardTest](../tests/Feature/Settings/BaseUrlGuardTest.php).
 
 Tambahkan kasus owner lain, admin, user tidak aktif, token dicabut, URL berbahaya, file invalid, dan akses citation pada task yang menyentuh area itu. Lulusnya suite existing bukan bukti semua threat model tersebut sudah tercakup.

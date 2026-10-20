@@ -4,6 +4,7 @@ namespace App\Jobs\Concerns;
 
 use App\Exceptions\NineRouterException;
 use App\Models\Meeting;
+use App\Services\ProviderErrorClassifier;
 use Closure;
 use GuzzleHttp\Exception\ConnectException as GuzzleConnectException;
 use Illuminate\Http\Client\ConnectionException;
@@ -12,8 +13,9 @@ use Throwable;
 trait HandlesMeetingFailures
 {
     /**
-     * Jalankan inti job dengan backup exception: kegagalan koneksi di-rethrow
-     * (biar retry), error HTTP 9Router langsung menandai meeting failed.
+     * Jalankan inti job dengan backup exception: kegagalan koneksi dan error
+     * HTTP transient dilempar kembali (biar queue mencoba ulang), error
+     * permanen langsung menandai meeting failed.
      *
      * @param  Closure(Meeting): void  $callback
      */
@@ -24,7 +26,7 @@ trait HandlesMeetingFailures
         } catch (GuzzleConnectException|ConnectionException $e) {
             throw $e;
         } catch (NineRouterException $e) {
-            if ($this->isConnectionFailure($e)) {
+            if ($this->isConnectionFailure($e) || $this->isTransientFailure($e)) {
                 throw $e;
             }
 
@@ -63,6 +65,19 @@ trait HandlesMeetingFailures
     }
 
     /**
+     * Error HTTP transient (429, 5xx, dan sejenisnya) layak dicoba ulang.
+     * Lihat docs/adr/0004-klasifikasi-error-dan-kebijakan-retry.md.
+     */
+    protected function isTransientFailure(Throwable $exception): bool
+    {
+        if (! $exception instanceof NineRouterException) {
+            return false;
+        }
+
+        return ProviderErrorClassifier::isTransient($exception->status);
+    }
+
+    /**
      * Callback bila job gagal total (percobaan retry habis / exception tak tertangani).
      * Pesan selalu dalam bahasa Indonesia agar mudah dipahami pengguna.
      */
@@ -82,6 +97,10 @@ trait HandlesMeetingFailures
 
         if ($this->isConnectionFailure($e)) {
             return 'Koneksi ke layanan AI gagal terus-menerus — periksa jaringan, Base URL & API Key, lalu coba lagi.';
+        }
+
+        if ($this->isTransientFailure($e)) {
+            return 'Layanan AI sedang bermasalah atau membatasi permintaan — beberapa percobaan sudah dicoba, coba lagi beberapa saat lagi.';
         }
 
         if (str_contains(strtolower($e->getMessage()), 'timed out')) {

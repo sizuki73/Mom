@@ -109,3 +109,21 @@ Menambah 14 test: pipeline chunk (manifest, klaim atomik, tidak mengulang chunk 
 | Uji manual browser (agent-browser, server lokal) | Tombol "Coba Lagi Transkripsi" tampil dengan judul "1 dari 3 bagian gagal dan masih bisa dicoba ulang"; klik → POST berhasil → notice "Mengulang 1 bagian yang gagal" → status server `transcribing`, `failed_chunks` 0, `can_retry` false |
 
 Menambah 12 test (`TranscriptionRetryTest`): retry hanya me-reset chunk `failed`, chunk `succeeded` utuh, `attempts` kumulatif, batas 3 percobaan, penolakan tanpa run gagal, penolakan milik user lain, endpoint API setara web, objek `transcription` pada status, artefak bertahan saat gagal dan terhapus setelah sukses, artefak run lama terhapus saat superseded.
+
+### Revisi 2026-10-20 — GAP-02 (retry policy) & GAP-09 (SSRF), sinkronisasi CLAUDE.md
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **260 tests passed, 1257 assertions** |
+| `vendor/bin/pint --test --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+
+Perubahan: `NineRouterException` membawa status HTTP; `ProviderErrorClassifier` memisahkan transient (429/5xx) dari permanent; job memakai `tries = 3` dengan backoff 10/30/60 detik. `BaseUrlValidator` menolak skema non-http(s), kredensial dalam URL, alamat privat/metadata, dan memeriksa tiap hop redirect; diterapkan pada `SettingsRequest`, `NineRouterClient`, dan `SettingsController`. `CLAUDE.md` disinkronkan dengan `AGENTS.md` (bukan lagi template Laravel Boost).
+
+Test baru: `ProviderErrorClassifierTest` (12), `ProviderRetryPolicyTest` (4), `BaseUrlValidatorTest` (28), `BaseUrlGuardTest` (9), plus 2 test pada `ChunkedTranscriptionTest` untuk transient vs permanent pada chunk.
+
+Verifikasi manual (server lokal, mock provider di `127.0.0.1:20999` yang selalu membalas HTTP 429):
+
+- Simpan Base URL `http://169.254.169.254/latest`, `http://192.168.1.10/v1`, `file:///etc/passwd`, dan `http://user:pass@example.com/v1` → semuanya ditolak HTTP 422 dengan pesan Bahasa Indonesia; `http://localhost:20128/v1` diterima.
+- Probe `GET /settings/models?base_url=http://169.254.169.254/latest` → `success:false` dengan pesan "Alamat tujuan tidak diizinkan."
+- Job `TranscribeMeetingAudio` terhadap mock 429 → dicoba ulang 3 kali dengan backoff 10/30/60 detik; status meeting tetap `transcribing` selama percobaan dan baru `failed` setelah percobaan habis, dengan pesan "Layanan AI sedang bermasalah atau membatasi permintaan — beberapa percobaan sudah dicoba, coba lagi beberapa saat lagi." `failed_jobs` mencatat exception asli (HTTP 429).

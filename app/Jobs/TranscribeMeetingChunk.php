@@ -35,9 +35,12 @@ class TranscribeMeetingChunk implements ShouldQueue
 
     public int $timeout = 7200;
 
-    public int $tries = 2;
+    public int $tries = 3;
 
-    public int $backoff = 10;
+    /**
+     * @var list<int>
+     */
+    public array $backoff = [10, 30, 60];
 
     public function __construct(public string $runId, public int $chunkIndex)
     {
@@ -70,8 +73,8 @@ class TranscribeMeetingChunk implements ShouldQueue
         } catch (Throwable $e) {
             $this->releaseClaim($chunk);
 
-            if ($this->isConnectionFailure($e)) {
-                // Kegagalan koneksi boleh dicoba ulang oleh queue.
+            if ($this->isConnectionFailure($e) || $this->isTransientFailure($e)) {
+                // Kegagalan sementara: biarkan queue mencoba ulang chunk ini.
                 throw $e;
             }
 

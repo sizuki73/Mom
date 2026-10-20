@@ -27,8 +27,8 @@ Daftar route terverifikasi dengan `php artisan route:list --except-vendor` (46 r
 | Export/share browser | Tombol clipboard/print/PDF/WhatsApp/email | mom.js | WebWiringTest; pengujian browser manual tetap diperlukan |
 | Import dokumen | Input attachment di browser | mom.js + library vendor browser | WebWiringTest; fixture format nyata belum diaudit lengkap |
 | Setting AI | GET/POST `/settings` | [SettingsController](../app/Http/Controllers/SettingsController.php), AiSetting | [SettingsTest](../tests/Feature/Settings/SettingsTest.php), [SettingsSlotTest](../tests/Feature/Settings/SettingsSlotTest.php) |
-| Discovery/ping provider | GET `/settings/models`, GET `/settings/models/stt`, POST `/settings/test` | SettingsController, ProviderCatalog | SettingsSlotTest, [ProviderCatalogTest](../tests/Unit/ProviderCatalogTest.php) |
-| HTTP Chat/STT | Caller services/jobs | [NineRouterClient](../app/Services/NineRouterClient.php) | [NineRouterClientTest](../tests/Unit/NineRouterClientTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php) |
+| Discovery/ping provider | GET `/settings/models`, GET `/settings/models/stt`, POST `/settings/test` | SettingsController, ProviderCatalog, [BaseUrlValidator](../app/Services/BaseUrlValidator.php) | SettingsSlotTest, [ProviderCatalogTest](../tests/Unit/ProviderCatalogTest.php), [BaseUrlGuardTest](../tests/Feature/Settings/BaseUrlGuardTest.php) |
+| HTTP Chat/STT | Caller services/jobs | [NineRouterClient](../app/Services/NineRouterClient.php), [ProviderErrorClassifier](../app/Services/ProviderErrorClassifier.php) | [NineRouterClientTest](../tests/Unit/NineRouterClientTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [ProviderRetryPolicyTest](../tests/Feature/Meeting/ProviderRetryPolicyTest.php) |
 
 Nama test pada tabel menunjukkan lokasi coverage, bukan jaminan E2E semua variasi fitur tersebut.
 

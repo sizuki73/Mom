@@ -69,7 +69,9 @@ Ringkasan cepat memiliki prompt terpisah dengan tiga bagian: Ringkasan, Keputusa
 
 ## Kontrak error dan batas abstraksi
 
-`NineRouterException` membungkus kegagalan provider; status HTTP menghasilkan pesan berlabel. Mapping ke retry job dijelaskan di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md). Jangan menganggap semua error transient sudah memiliki backoff.
+`NineRouterException` membungkus kegagalan provider; status HTTP dibawa pada properti `status` sehingga klasifikasi transient vs permanent tidak bergantung pada penguraian pesan. Status transient (408, 425, 429, 500, 502, 503, 504) memicu retry queue dengan batas 3 percobaan dan backoff 10/30/60 detik; status permanent (4xx lain) langsung menandai meeting `failed`. Klasifikasi ada di [ProviderErrorClassifier](../app/Services/ProviderErrorClassifier.php), keputusannya di [ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md).
+
+Base URL provider divalidasi sebelum dipakai: skema harus http/https, tanpa kredensial, dan alamat metadata/jaringan privat ditolak; `localhost`/`127.0.0.1` diizinkan untuk router lokal. Lihat [ADR 0005](adr/0005-validasi-base-url-provider.md).
 
 Belum ada kontrak umum embedding, diarization, structured output, usage ledger, atau AI run persistent. Ekstensi berikutnya sebaiknya membedakan kapabilitas sambil mempertahankan caller lama; lihat [Target Architecture](10_TARGET_ARCHITECTURE.md).
 

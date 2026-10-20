@@ -23,9 +23,12 @@ class TranscribeMeetingAudio implements ShouldQueue
 
     public int $timeout = 7200;
 
-    public int $tries = 2;
+    public int $tries = 3;
 
-    public int $backoff = 10;
+    /**
+     * @var list<int>
+     */
+    public array $backoff = [10, 30, 60];
 
     public function __construct(public int $meetingId)
     {

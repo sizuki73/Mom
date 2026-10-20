@@ -331,6 +331,53 @@ class ChunkedTranscriptionTest extends TestCase
         Http::assertSentCount(0);
     }
 
+    public function test_transient_chunk_error_releases_claim_and_is_retried(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+        $meeting = $this->meetingWithLargeAudio($user);
+        $run = $this->planRun($meeting, 1);
+
+        Http::fake(['*/audio/transcriptions' => Http::response('slow down', 429)]);
+
+        $thrown = null;
+
+        try {
+            (new TranscribeMeetingChunk($run->run_id, 1))->handle();
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+
+        $this->assertNotNull($thrown, 'Error transient harus dilempar agar queue mencoba ulang.');
+
+        $chunk = TranscriptionChunk::where('run_id', $run->run_id)->firstOrFail();
+
+        $this->assertSame(TranscriptionChunk::STATUS_PENDING, $chunk->status);
+        $this->assertNull($chunk->claimed_at, 'Klaim harus dilepas agar chunk dapat dicoba ulang.');
+        $this->assertSame(1, $chunk->attempts);
+    }
+
+    public function test_permanent_chunk_error_marks_chunk_failed(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+        $meeting = $this->meetingWithLargeAudio($user);
+        $run = $this->planRun($meeting, 1);
+
+        Http::fake(['*/audio/transcriptions' => Http::response('Unauthorized', 401)]);
+
+        (new TranscribeMeetingChunk($run->run_id, 1))->handle();
+
+        $chunk = TranscriptionChunk::where('run_id', $run->run_id)->firstOrFail();
+
+        $this->assertSame(TranscriptionChunk::STATUS_FAILED, $chunk->status);
+        $this->assertStringContainsString('HTTP 401', (string) $chunk->error_message);
+    }
+
     public function test_chunk_artifacts_are_removed_after_finalization(): void
     {
         Storage::fake('local');

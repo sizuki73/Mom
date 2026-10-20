@@ -4,6 +4,8 @@ Aplikasi Laravel untuk mengubah rekaman/rapat menjadi notulen (MoM) Markdown/PDF
 
 Dokumen ini adalah aturan kerja untuk agen di repository ini. Bukti dan detail ada di `docs/`; jangan menyalin ulang seluruh isi dokumen ke sini.
 
+> `CLAUDE.md` memuat instruksi yang sama untuk agen. Bila hanya satu file yang diubah, samakan juga yang lain.
+
 ## Urutan membaca
 
 1. `docs/00_PROJECT_CONTEXT.md` — tujuan produk dan istilah.
@@ -23,8 +25,8 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 - Web: `routes/web.php`. API: `routes/api.php` (prefix `/api/v1`, Sanctum).
 - Controller utama: `app/Http/Controllers/MomController.php`, `SettingsController.php`; adapter API di `app/Http/Controllers/Api/V1/`.
 - Domain: `app/Models/Meeting.php` (owner/admin via `isVisibleTo()`), `app/Models/AiSetting.php` (key terenkripsi).
-- Pipeline: `app/Jobs/TranscribeMeetingAudio.php`, `app/Jobs/GenerateMeetingMinutes.php`, `app/Jobs/Concerns/HandlesMeetingFailures.php`.
-- Layanan: `app/Services/{AudioTranscriber,AudioSegmenter,NineRouterClient,ProviderCatalog,PromptBuilder,MomPdfGenerator}.php`.
+- Pipeline: `app/Jobs/TranscribeMeetingAudio.php`, `app/Jobs/TranscribeMeetingChunk.php`, `app/Jobs/FinalizeMeetingTranscript.php`, `app/Jobs/GenerateMeetingMinutes.php`, `app/Jobs/Concerns/HandlesMeetingFailures.php`.
+- Layanan: `app/Services/{AudioTranscriber,AudioSegmenter,ChunkPlanner,ChunkRetry,MeetingTranscriber,NineRouterClient,ProviderCatalog,BaseUrlValidator,ProviderErrorClassifier,PromptBuilder,MomPdfGenerator}.php`.
 - Schema: `database/migrations/`. Storage privat: `storage/app/private` (disk `local`, `FILESYSTEM_DISK=local`).
 
 ## Perintah
@@ -32,7 +34,7 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 197 test / 1120 assertions
+php artisan test                 # suite; baseline 260 test / 1257 assertions
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
@@ -53,7 +55,7 @@ Catatan operasi penting:
 
 - `dev.bat` (Windows dev) kini menjalankan worker dengan `--queue=transcribe,generate` dan `DB_QUEUE_RETRY_AFTER=7300`; gunakan perintah worker terpisah pada produksi atau sampai skrip diselaraskan.
 - Timeout pada job (7200) didahulukan Laravel atas opsi `--timeout` worker. `retry_after` adalah lease queue; jangan turunkan di bawah waktu eksekusi efektif + margin.
-- HTTP error provider (429/5xx) ditangani sebagai kegagalan meeting dan **tidak** otomatis di-retry hanya karena `--tries=2`.
+- Error provider transient (429, 5xx) di-retry queue dengan batas 3 percobaan dan backoff 10/30/60 detik; error 4xx (kecuali 429) langsung menggagalkan meeting.
 - Test memakai SQLite `:memory:`, `QUEUE_CONNECTION=sync`, dan FFmpeg dapat di-fake. Suite hijau bukan bukti concurrency/worker produksi.
 
 ## Aturan perubahan
@@ -63,6 +65,7 @@ Catatan operasi penting:
 - **Database**: migration additive dan deploy-safe. Jangan mengedit migration yang sudah dijalankan. Pertahankan kompatibilitas kolom lama (`meetings.transcript`, `meetings.markdown`, status enum) sampai ada rencana migrasi teruji.
 - **Kompatibilitas**: perubahan perilaku harus mempertahankan caller web/API yang ada atau memperbarui keduanya beserta test.
 - **Keamanan**: jangan pernah membaca, menyalin, atau meng-commit `.env`, `docs/credential.md`, key provider, token, atau dump database. Key AI disimpan terenkripsi dan dimasker; jangan menambah logging isi transcript/secret.
+- **SSRF**: Base URL provider divalidasi (`BaseUrlValidator`) saat disimpan dan saat dipakai. Alamat privat/metadata ditolak; `localhost`/`127.0.0.1` diizinkan untuk router lokal. Jangan menambah jalur HTTP baru yang melewati validasi ini.
 - **Akses data**: periksa ownership/admin sebelum operasi meeting. Jangan menambah endpoint yang melewati `Meeting::isVisibleTo()`.
 - **Test**: setiap bugfix/fitur menyertakan test yang relevan. Sebutkan test yang tidak dijalankan; jangan mengklaim E2E/queue/keamanan tanpa bukti.
 - **Dokumentasi**: perbarui dokumen pemilik topik bila fakta source berubah. Jangan mencampur AS-IS dengan usulan target.

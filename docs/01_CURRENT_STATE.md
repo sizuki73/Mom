@@ -46,12 +46,13 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 
 - Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, dan finalizer idempoten. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Yang belum ada: sweep artefak orphan, dan penjadwalan recovery otomatis (perintah `mom:recover-transcriptions` harus dijalankan manual).
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
-- `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
+- `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md). — **Diperbarui:** error transient (429, 5xx) kini di-retry dengan batas 3 percobaan dan backoff 10/30/60 detik; error 4xx lain langsung gagal.
+- Base URL provider divalidasi saat disimpan dan saat dipakai; alamat privat/metadata ditolak, router lokal diizinkan ([ADR 0005](adr/0005-validasi-base-url-provider.md)).
 - `dev.bat` (Windows dev) kini memilih queue bernama `transcribe,generate`; pada produksi gunakan worker terpisah per queue. `retry_after` fallback repository tetap 90 detik.
 
 ## Hasil verifikasi terbaru
 
-Audit lokal menjalankan `php artisan test`: **171 lulus, 1019 assertions** (revisi 20 Oktober 2026 setelah perbaikan resume generasi; audit awal mencatat 160/990 pada commit `2677651`). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
+Audit lokal menjalankan `php artisan test`: **260 lulus, 1257 assertions** (revisi 20 Oktober 2026 setelah GAP-02/GAP-09; audit awal mencatat 160/990 pada commit `2677651`). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
 
 Bukti lengkap dan batasnya ada di [Initial Audit](audits/INITIAL_AUDIT.md). Hasil ini tidak membuktikan ketahanan restart worker, performa audio panjang, kualitas AI, atau kesehatan server live.
 
