@@ -28,6 +28,7 @@ Status keputusan: `Proposed`, `Accepted`, `Rejected`, `Superseded`. Status imple
 | 0003 | [Retry chunk gagal dan kontrak resume](0003-retry-chunk-gagal-dan-kontrak-resume.md) | Accepted | diterapkan | 2026-10-20 |
 | 0004 | [Klasifikasi error provider dan kebijakan retry](0004-klasifikasi-error-dan-kebijakan-retry.md) | Accepted | diterapkan | 2026-10-20 |
 | 0005 | [Validasi Base URL provider (pencegahan SSRF)](0005-validasi-base-url-provider.md) | Accepted | diterapkan | 2026-10-20 |
+| 0006 | [Retensi artefak chunk dan penjadwalan recovery](0006-retensi-artefak-dan-penjadwalan-recovery.md) | Accepted | diterapkan | 2026-10-20 |
 
 Keduanya disetujui pemilik repository pada 20 Oktober 2026, sebelum implementasi Fase 1 dimulai. Isi keputusan dan alasannya ada di masing-masing file; ringkasan di sini bukan pengganti.
 
@@ -40,7 +41,7 @@ Keduanya disetujui pemilik repository pada 20 Oktober 2026, sebelum implementasi
 | Retry chunk gagal dan kontrak resume | 1 | Accepted — [ADR 0003](0003-retry-chunk-gagal-dan-kontrak-resume.md) | — |
 | Klasifikasi error provider dan kebijakan retry | 0–1 | Accepted — [ADR 0004](0004-klasifikasi-error-dan-kebijakan-retry.md) | — |
 | Validasi Base URL provider (SSRF) | 0 | Accepted — [ADR 0005](0005-validasi-base-url-provider.md) | — |
-| Sweep artefak orphan dan scheduler recovery | 1 | Belum diputuskan | Pola retensi data, biaya storage, mekanisme penjadwalan |
+| Sweep artefak orphan dan scheduler recovery | 1 | Accepted — [ADR 0006](0006-retensi-artefak-dan-penjadwalan-recovery.md) | — |
 | Queue/concurrency dan error policy | 0–1 | Belum diputuskan | PCNTL/process manager, lease, provider quota, biaya duplicate request |
 | Timestamp/diarization/overlap | 2 | Belum diputuskan | Provider capability dan corpus uji berizin |
 | Structured extraction + review | 3–4 | Belum diputuskan | Schema/versioning, source attribution, edit manusia, format bisnis |

@@ -46,6 +46,17 @@ Audio kecil tetap memakai jalur inline: satu permintaan STT, tanpa tabel run/chu
 
 Recovery: `php artisan mom:recover-transcriptions` mengembalikan chunk yang klaimnya terlalu lama ke status `pending` lalu menjadwalkannya ulang, dan menjalankan finalizer untuk run yang seluruh chunk-nya selesai tetapi belum difinalisasi.
 
+Sweep artefak: `php artisan mom:prune-chunk-artifacts` menghapus direktori di bawah `chunks/` yang tidak punya run, run-nya `succeeded`/`superseded`, atau run-nya `failed` dan sudah lebih tua dari ambang (default 7 hari, ubah dengan `--older-than-days`). Run `pending`/`processing` tidak pernah tersentuh. Opsi `--dry-run` menampilkan rencana tanpa menghapus, `--limit` membatasi jumlah direktori per eksekusi (default 200).
+
+Penjadwalan otomatis (butuh cron `* * * * * php artisan schedule:run`):
+
+| Task | Jadwal |
+|---|---|
+| `mom:recover-transcriptions` | Setiap 10 menit |
+| `mom:prune-chunk-artifacts` | Setiap hari pukul 03:15 |
+
+Tanpa cron, kedua perintah tetap dapat dijalankan manual. Lihat [ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md).
+
 ## Retry chunk yang gagal
 
 Saat satu chunk gagal permanen, run dan meeting ditandai `failed`, tetapi chunk yang sudah berhasil tetap menyimpan transkritnya. Artefak audio chunk **dipertahankan** agar bagian yang gagal dapat dicoba lagi tanpa memotong ulang audio.

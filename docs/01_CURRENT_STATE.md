@@ -44,7 +44,7 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 
 ## Batas reliabilitas
 
-- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, dan finalizer idempoten. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Yang belum ada: sweep artefak orphan, dan penjadwalan recovery otomatis (perintah `mom:recover-transcriptions` harus dijalankan manual).
+- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, finalizer idempoten, dan sweep artefak orphan. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Recovery chunk menggantung dan sweep artefak berjalan otomatis bila cron `schedule:run` diaktifkan.
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
 - `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md). — **Diperbarui:** error transient (429, 5xx) kini di-retry dengan batas 3 percobaan dan backoff 10/30/60 detik; error 4xx lain langsung gagal.
 - Base URL provider divalidasi saat disimpan dan saat dipakai; alamat privat/metadata ditolak, router lokal diizinkan ([ADR 0005](adr/0005-validasi-base-url-provider.md)).

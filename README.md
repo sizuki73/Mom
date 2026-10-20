@@ -73,7 +73,15 @@ php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 
 `dev.bat` (Windows) menjalankan server dan satu worker dengan `--queue=transcribe,generate` serta `DB_QUEUE_RETRY_AFTER=7300`. Untuk produksi, jalankan worker terpisah per queue memakai perintah di atas.
 
-Jika worker mati di tengah pemrosesan audio besar, jalankan `php artisan mom:recover-transcriptions` untuk mengembalikan chunk yang menggantung ke antrean dan menyelesaikan run yang transkripsinya sudah lengkap.
+Jika worker mati di tengah pemrosesan audio besar, jalankan `php artisan mom:recover-transcriptions` untuk mengembalikan chunk yang menggantung ke antrean dan menyelesaikan run yang transkripsinya sudah lengkap. Artefak chunk yang tidak lagi dipakai dibersihkan oleh `php artisan mom:prune-chunk-artifacts`.
+
+Kedua perintah itu juga dijalankan otomatis bila cron diaktifkan:
+
+```cron
+* * * * * cd /path/ke/app && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Jadwal lengkap dapat dilihat dengan `php artisan schedule:list`.
 
 ## Konfigurasi provider AI
 
@@ -116,7 +124,7 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 260 test / 1257 assertions)
+php artisan test                 # suite (baseline 271 test / 1282 assertions)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build

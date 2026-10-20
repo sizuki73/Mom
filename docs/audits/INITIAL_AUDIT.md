@@ -127,3 +127,14 @@ Verifikasi manual (server lokal, mock provider di `127.0.0.1:20999` yang selalu 
 - Simpan Base URL `http://169.254.169.254/latest`, `http://192.168.1.10/v1`, `file:///etc/passwd`, dan `http://user:pass@example.com/v1` → semuanya ditolak HTTP 422 dengan pesan Bahasa Indonesia; `http://localhost:20128/v1` diterima.
 - Probe `GET /settings/models?base_url=http://169.254.169.254/latest` → `success:false` dengan pesan "Alamat tujuan tidak diizinkan."
 - Job `TranscribeMeetingAudio` terhadap mock 429 → dicoba ulang 3 kali dengan backoff 10/30/60 detik; status meeting tetap `transcribing` selama percobaan dan baru `failed` setelah percobaan habis, dengan pesan "Layanan AI sedang bermasalah atau membatasi permintaan — beberapa percobaan sudah dicoba, coba lagi beberapa saat lagi." `failed_jobs` mencatat exception asli (HTTP 429).
+
+### Revisi 2026-10-20 — sweep artefak & jadwal recovery (Fase 1 tuntas)
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **271 tests passed, 1282 assertions** |
+| `vendor/bin/pint --test --dirty` | passed |
+| `php artisan schedule:list` | `mom:recover-transcriptions` (setiap 10 menit), `mom:prune-chunk-artifacts` (03:15 harian) |
+| Uji manual sweep | 2 direktori orphan + 1 run `succeeded` dihapus; 1 run `processing` dipertahankan; eksekusi kedua idempoten (0 dihapus) |
+
+Test baru: `PruneChunkArtifactsTest` (11) — orphan, run `succeeded`/`superseded`, run `failed` sebelum/sesudah ambang usia, run `pending`/`processing` yang tidak boleh tersentuh, `--dry-run`, idempotensi, `--limit`, dan file di luar `chunks/` yang tidak terpengaruh.

@@ -42,7 +42,7 @@ Deliverable kecil:
 
 **Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted.
 
-**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API, dan kebijakan retry transient/permanent ([ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md)). Yang belum: sweep artefak orphan dan penjadwalan recovery otomatis.
+**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API, kebijakan retry transient/permanent ([ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md)), dan sweep artefak plus jadwal recovery ([ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md)).
 
 Urutan delivery:
 
@@ -52,8 +52,10 @@ Urutan delivery:
 4. **Selesai** — finalizer idempoten, ordered merge, validasi completeness, satu penulisan `meetings.transcript`.
 5. **Selesai** — recovery via `php artisan mom:recover-transcriptions` (klaim basi + finalizer tertinggal).
 6. **Selesai** — retry chunk yang gagal tanpa mengulang chunk sukses, dengan batas percobaan keras.
-7. **Belum** — penjadwalan recovery otomatis (scheduler) dan sweep artefak orphan.
+7. **Selesai** — sweep artefak orphan (`mom:prune-chunk-artifacts`) dan penjadwalan recovery otomatis via Laravel scheduler ([ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md)).
 8. **Selesai** — wiring UI/API: objek `transcription` pada status, endpoint retry web + API, tombol "Coba Lagi Transkripsi" di UI.
+
+Sisa Fase 1 yang belum dikerjakan: uji dua worker pada engine database deployment, uji crash setelah respons provider sebelum persist, dan uji storage/DB yang gagal saat persist. Ketiganya memerlukan environment berpasangan (Laravel queue dengan dua proses) dan belum dapat dibuktikan di suite SQLite lokal.
 
 **Acceptance:** chunk sukses tidak diulang pada retry normal; gagal satu chunk mempertahankan hasil lain; worker restart dapat direkonsiliasi; duplicate dispatch tidak menimpa run baru atau menggandakan finalisasi; audio kecil dan transcript manual tetap bekerja.
 
