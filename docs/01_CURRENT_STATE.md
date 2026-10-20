@@ -44,7 +44,7 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 
 ## Batas reliabilitas
 
-- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, dan finalizer idempoten. Yang belum ada: resume antar-run untuk chunk yang gagal permanen, dan penjadwalan recovery otomatis (perintah `mom:recover-transcriptions` harus dijalankan manual).
+- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, dan finalizer idempoten. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Yang belum ada: sweep artefak orphan, dan penjadwalan recovery otomatis (perintah `mom:recover-transcriptions` harus dijalankan manual).
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
 - `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
 - `dev.bat` (Windows dev) kini memilih queue bernama `transcribe,generate`; pada produksi gunakan worker terpisah per queue. `retry_after` fallback repository tetap 90 detik.

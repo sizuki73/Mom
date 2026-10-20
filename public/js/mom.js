@@ -56,6 +56,7 @@ const els = {
   printBtn: document.getElementById('printBtn'),
   downloadPdfBtn: document.getElementById('downloadPdfBtn'),
   transcribeAudioBtn: document.getElementById('transcribeAudioBtn'),
+  retryTranscriptionBtn: document.getElementById('retryTranscriptionBtn'),
   toast: document.getElementById('toast'),
 };
 
@@ -994,6 +995,7 @@ function handlePollStatus(run, st) {
   if (st.status === 'transcribing') {
     els.statusDot.className = 'dot live';
     els.statusText.textContent = st.progress_note || 'Men transkripsi audio…';
+    updateRetryButton(null);
     if (run.mode === 'transcribe' || run.hasAudio) {
       tpBar.show();
       if (typeof st.progress_percent === 'number') { tpBar.drive(st.progress_percent); }
@@ -1046,8 +1048,54 @@ function handlePollStatus(run, st) {
   if (st.status === 'failed') {
     endRun(run, run.mode === 'transcribe' ? 'Gagal transkripsi' : 'Gagal menyusun MoM', 'dot');
     setNotice(esc(st.error_message || 'Proses gagal dijalankan.'), 'error');
+    updateRetryButton(st.transcription);
+    return;
   }
 }
+
+/**
+ * Tampilkan tombol "Coba Lagi Transkripsi" bila ada chunk gagal yang masih
+ * boleh dicoba ulang (kontrak status di ADR 0003).
+ */
+function updateRetryButton(transcription) {
+  const canRetry = !!(transcription && transcription.can_retry);
+
+  els.retryTranscriptionBtn.style.display = canRetry ? 'inline-flex' : 'none';
+
+  if (canRetry) {
+    const failed = transcription.failed_chunks || 0;
+    const total = transcription.total_chunks || 0;
+    els.retryTranscriptionBtn.title = `${failed} dari ${total} bagian gagal dan masih bisa dicoba ulang.`;
+  }
+}
+
+els.retryTranscriptionBtn.addEventListener('click', async () => {
+  const meetingId = currentMeetingId;
+
+  if (!meetingId) {
+    setNotice('Buka meeting dari riwayat terlebih dahulu untuk mengulang transkripsi.', 'warn');
+    return;
+  }
+
+  els.retryTranscriptionBtn.disabled = true;
+
+  try {
+    const res = await apiFetch('/mom/' + meetingId + '/retry-transcription', { method: 'POST' });
+    const retried = (res && res.data && res.data.retried_chunks) || [];
+
+    setNotice(
+      `Mengulang ${retried.length} bagian yang gagal. Worker queue perlu aktif untuk melanjutkan.`,
+      'warn',
+    );
+    updateRetryButton(null);
+
+    startPolling(meetingId, 'transcribe', null, true);
+  } catch (e) {
+    // Pesan error sudah ditampilkan oleh apiFetch.
+  } finally {
+    els.retryTranscriptionBtn.disabled = false;
+  }
+});
 
 async function pollTick() {
   const run = pollRun;
@@ -1075,8 +1123,7 @@ async function pollTick() {
   }
 
   run.failures = 0;
-  handlePollStatus(run, st);
-}
+  handlePollStatus(run, st);}
 
 function requestStop() {
   if (pollRun) {
@@ -1104,6 +1151,7 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
     return;
   }
   setNotice('', null);
+  updateRetryButton(null);
 
   submittedTranscript = null;
   controller = new AbortController();
@@ -1486,6 +1534,7 @@ function openMeetingDetail(m) {
   namaFile = 'MoM - ' + (m.title || 'Meeting');
 
   if (m.status === 'failed' && m.error_message) setNotice(esc(m.error_message), 'error');
+  updateRetryButton(m.transcription);
 }
 
 async function openHistory() {

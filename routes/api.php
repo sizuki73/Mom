@@ -25,6 +25,7 @@ Route::prefix('v1')->group(function () {
         Route::get('meetings/{meeting}/markdown', [MeetingController::class, 'markdown']);
         Route::post('meetings/{meeting}/generate', [MeetingController::class, 'generate']);
         Route::post('meetings/{meeting}/transcribe', [MeetingController::class, 'transcribe']);
+        Route::post('meetings/{meeting}/retry-transcription', [MeetingController::class, 'retryTranscription']);
         Route::post('meetings/{meeting}/quick-summary', [MeetingController::class, 'quickSummary']);
         Route::get('meetings/{meeting}', [MeetingController::class, 'show']);
         Route::put('meetings/{meeting}', [MeetingController::class, 'update']);

@@ -8,6 +8,9 @@ use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
+use App\Models\TranscriptionChunk;
+use App\Models\TranscriptionRun;
+use App\Services\ChunkRetry;
 use App\Services\NineRouterClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +19,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class MomController extends Controller
@@ -53,6 +57,9 @@ class MomController extends Controller
 
     /**
      * Detail lengkap satu meeting untuk mengisi kembali form.
+     *
+     * Objek `transcription` ditambahkan agar UI dapat menawarkan aksi
+     * "Coba Lagi" untuk bagian yang gagal ditranskripsi. Lihat ADR 0003.
      */
     public function show(Request $request, Meeting $meeting): JsonResponse
     {
@@ -60,7 +67,9 @@ class MomController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $meeting,
+            'data' => array_merge($meeting->toArray(), [
+                'transcription' => $this->transcriptionProgress($meeting),
+            ]),
         ]);
     }
 
@@ -126,6 +135,9 @@ class MomController extends Controller
 
     /**
      * Status pipeline untuk polling: {status, progress_note, markdown, transcript, error_message}.
+     *
+     * Objek `transcription` memberi tahu clients apakah sebagian bagian gagal
+     * dan masih bisa dicoba lagi. Lihat ADR 0003.
      */
     public function status(Request $request, Meeting $meeting): JsonResponse
     {
@@ -138,7 +150,47 @@ class MomController extends Controller
             'markdown' => $meeting->markdown,
             'transcript' => $meeting->transcript,
             'error_message' => $meeting->error_message,
+            'transcription' => $this->transcriptionProgress($meeting),
         ]);
+    }
+
+    /**
+     * Ringkasan progres chunk untuk meeting yang memakai jalur chunk.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function transcriptionProgress(Meeting $meeting): ?array
+    {
+        $run = TranscriptionRun::query()
+            ->where('meeting_id', $meeting->id)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($run === null) {
+            return null;
+        }
+
+        $failedChunks = TranscriptionChunk::query()
+            ->where('run_id', $run->run_id)
+            ->where('status', TranscriptionChunk::STATUS_FAILED)
+            ->get(['chunk_index', 'attempts']);
+
+        $completed = TranscriptionChunk::query()
+            ->where('run_id', $run->run_id)
+            ->where('status', TranscriptionChunk::STATUS_SUCCEEDED)
+            ->count();
+
+        $retryable = $failedChunks->filter(
+            fn (TranscriptionChunk $chunk): bool => $chunk->attempts < ChunkRetry::MAX_ATTEMPTS,
+        )->count();
+
+        return [
+            'run_status' => $run->status,
+            'total_chunks' => (int) $run->total_chunks,
+            'completed_chunks' => $completed,
+            'failed_chunks' => $failedChunks->count(),
+            'can_retry' => $run->status === TranscriptionRun::STATUS_FAILED && $retryable > 0,
+        ];
     }
 
     /**
@@ -171,6 +223,30 @@ class MomController extends Controller
         TranscribeMeetingAudio::dispatch($meeting->id);
 
         return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
+     * Coba lagi bagian-bagian audio yang gagal ditranskripsi.
+     *
+     * Chunk yang sudah berhasil tidak diulang. Lihat ADR 0003.
+     */
+    public function retryTranscription(Request $request, Meeting $meeting): JsonResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+
+        try {
+            $result = app(ChunkRetry::class)->retry($meeting);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'run_id' => $result['run']->run_id,
+                'retried_chunks' => $result['retried'],
+            ],
+        ]);
     }
 
     /**

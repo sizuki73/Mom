@@ -105,6 +105,11 @@ class MeetingController extends Controller
         return $this->envelope($this->web->transcribe($request, $meeting), 'Transkripsi dijadwalkan.');
     }
 
+    public function retryTranscription(Request $request, Meeting $meeting): JsonResponse
+    {
+        return $this->envelope($this->web->retryTranscription($request, $meeting), 'Transkripsi diulang.');
+    }
+
     public function quickSummary(Request $request, Meeting $meeting): JsonResponse
     {
         abort_unless($meeting->isVisibleTo($request->user()), 404);

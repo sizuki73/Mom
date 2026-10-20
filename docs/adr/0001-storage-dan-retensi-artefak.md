@@ -68,6 +68,8 @@ Tidak ada disk atau bucket baru. `FILESYSTEM_DISK` tetap `local`. Penulisan arte
 
 **Retensi chunk:** chunk dihapus setelah run mencapai status terminal (sukses finalizer atau gagal permanen). Chunk dari run yang menggantung tidak boleh dihapus otomatis sebelum ada mekanisme recovery, agar hasil STT yang sudah dibayar tidak hilang.
 
+> **Amendemen 2026-10-20 (ADR 0003):** artefak chunk **dipertahankan** saat run gagal permanen, bukan dihapus. Chunk yang gagal harus dapat dicoba ulang tanpa memotong ulang audio. Artefak dihapus saat run berhasil, saat run digantikan run baru, atau saat sweep artefak orphan. Audio asli tetap dihapus hanya setelah transkripsi sukses, sesuai keputusan di atas.
+
 ## Kontrak dan invariant
 
 1. Semua path artefak disimpan sebagai path relatif terhadap disk, sama seperti `meetings.audio_path` dan `meetings.pdf_path` sekarang.

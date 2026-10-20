@@ -32,7 +32,7 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 185 test / 1074 assertions
+php artisan test                 # suite; baseline 197 test / 1120 assertions
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step

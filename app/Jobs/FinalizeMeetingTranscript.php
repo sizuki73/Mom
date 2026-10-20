@@ -154,11 +154,15 @@ class FinalizeMeetingTranscript implements ShouldQueue
                 ]);
         });
 
-        $this->cleanup($run);
+        // Artefak chunk sengaja dipertahankan agar bagian yang gagal dapat
+        // dicoba lagi tanpa memotong ulang audio. Lihat ADR 0003.
     }
 
     /**
-     * Artefak chunk dibersihkan setelah run mencapai status terminal.
+     * Artefak chunk dibersihkan setelah run berhasil.
+     *
+     * Saat run gagal permanen artefak justru dipertahankan agar chunk yang
+     * gagal dapat dicoba lagi tanpa memotong ulang audio. Lihat ADR 0003.
      */
     private function cleanup(TranscriptionRun $run): void
     {

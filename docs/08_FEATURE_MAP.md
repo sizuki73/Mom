@@ -18,6 +18,7 @@ Daftar route terverifikasi dengan `php artisan route:list --except-vendor` (46 r
 | Audio besar | Dipanggil job melalui AudioTranscriber | [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmenter](../app/Services/AudioSegmenter.php) | [AudioTranscriberTest](../tests/Unit/AudioTranscriberTest.php), [AudioSegmenterTest](../tests/Unit/AudioSegmenterTest.php) |
 | Manifest chunk & job per chunk | Dipicu job transkripsi untuk audio besar | [ChunkPlanner](../app/Services/ChunkPlanner.php), [TranscribeMeetingChunk](../app/Jobs/TranscribeMeetingChunk.php), [FinalizeMeetingTranscript](../app/Jobs/FinalizeMeetingTranscript.php) | [ChunkedTranscriptionTest](../tests/Feature/Meeting/ChunkedTranscriptionTest.php) |
 | Recovery chunk menggantung | CLI `mom:recover-transcriptions` | [RecoverTranscriptionRuns](../app/Console/Commands/RecoverTranscriptionRuns.php) | ChunkedTranscriptionTest |
+| Retry chunk gagal | POST `/mom/{meeting}/retry-transcription`, POST `/api/v1/meetings/{meeting}/retry-transcription` | [ChunkRetry](../app/Services/ChunkRetry.php), [MomController](../app/Http/Controllers/MomController.php) | [TranscriptionRetryTest](../tests/Feature/Meeting/TranscriptionRetryTest.php) |
 | Routing queue | Dispatch dua job | Constructor `onQueue()` masing-masing job | [JobQueueRoutingTest](../tests/Unit/JobQueueRoutingTest.php) |
 | Generasi MoM | POST `/mom/generate` | [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php), [PromptBuilder](../app/Services/PromptBuilder.php), [MarkdownMerger](../app/Services/MarkdownMerger.php) | MeetingPipelineTest, [PromptBuilderTest](../tests/Unit/PromptBuilderTest.php), [MarkdownMergerTest](../tests/Unit/MarkdownMergerTest.php) |
 | Polling hasil/progress | GET `/mom/{meeting}/status` | MomController, mom.js | MeetingPipelineTest, WebWiringTest |
@@ -48,7 +49,8 @@ Prefix lengkap: `/api/v1`. Sumber: [routes/api.php](../routes/api.php).
 | POST | `/meetings/{meeting}/transcribe` | Upload audio untuk transkripsi |
 | POST | `/meetings/{meeting}/generate` | Jadwalkan generasi |
 | POST | `/meetings/{meeting}/quick-summary` | Ringkasan cepat |
-| GET | `/meetings/{meeting}/status` | Status/progress/hasil |
+| GET | `/meetings/{meeting}/status` | Status/progress/hasil + objek `transcription` (ADR 0003) |
+| POST | `/meetings/{meeting}/retry-transcription` | Ulangi chunk yang gagal |
 | GET | `/meetings/{meeting}/pdf`, `/meetings/{meeting}/markdown` | Unduh hasil |
 
 Semua route selain login menggunakan `auth:sanctum`. Create meeting menerima opsi `auto_transcribe` saat audio ada. Upload ulang melalui aksi transcribe tetap memerlukan file audio; bukan route resume chunk.

@@ -46,6 +46,40 @@ Audio kecil tetap memakai jalur inline: satu permintaan STT, tanpa tabel run/chu
 
 Recovery: `php artisan mom:recover-transcriptions` mengembalikan chunk yang klaimnya terlalu lama ke status `pending` lalu menjadwalkannya ulang, dan menjalankan finalizer untuk run yang seluruh chunk-nya selesai tetapi belum difinalisasi.
 
+## Retry chunk yang gagal
+
+Saat satu chunk gagal permanen, run dan meeting ditandai `failed`, tetapi chunk yang sudah berhasil tetap menyimpan transkritnya. Artefak audio chunk **dipertahankan** agar bagian yang gagal dapat dicoba lagi tanpa memotong ulang audio.
+
+- Endpoint web: `POST /mom/{meeting}/retry-transcription`.
+- Endpoint API: `POST /api/v1/meetings/{meeting}/retry-transcription`.
+- Service: [ChunkRetry](../app/Services/ChunkRetry.php).
+
+Perilaku retry:
+
+| Aspek | Nilai |
+|---|---|
+| Chunk yang di-reset | Hanya berstatus `failed` |
+| Chunk `succeeded` | Tidak pernah disentuh; transkrit tidak ditimpa |
+| `attempts` | Kumulatif, tidak direset |
+| Batas percobaan | 3 kali per chunk ([ChunkRetry::MAX_ATTEMPTS](../app/Services/ChunkRetry.php)) |
+| Run | Kembali dari `failed` ke `processing` |
+| Meeting | Kembali ke `transcribing`, `error_message` dikosongkan |
+| Judul gagal | HTTP 422 dengan pesan Bahasa Indonesia |
+
+Kontrak status (web dan API) menambah objek `transcription`:
+
+```json
+"transcription": {
+  "run_status": "failed",
+  "total_chunks": 8,
+  "completed_chunks": 6,
+  "failed_chunks": 1,
+  "can_retry": true
+}
+```
+
+`transcription` bernilai `null` bila meeting belum pernah memakai jalur chunk. Keputusannya tercatat di [ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md).
+
 ## Penyimpanan dan lifecycle
 
 Dengan `FILESYSTEM_DISK=local`:

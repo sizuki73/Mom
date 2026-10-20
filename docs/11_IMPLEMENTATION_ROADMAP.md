@@ -42,7 +42,7 @@ Deliverable kecil:
 
 **Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted.
 
-**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, dan perintah recovery. Yang belum: retry chunk gagal permanen, resume antar-run, dan penjadwalan recovery otomatis.
+**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, dan retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API. Yang belum: sweep artefak orphan dan penjadwalan recovery otomatis.
 
 Urutan delivery:
 
@@ -51,9 +51,9 @@ Urutan delivery:
 3. **Selesai** — job per chunk dengan atomic claim; chunk sukses tidak pernah diproses ulang.
 4. **Selesai** — finalizer idempoten, ordered merge, validasi completeness, satu penulisan `meetings.transcript`.
 5. **Selesai** — recovery via `php artisan mom:recover-transcriptions` (klaim basi + finalizer tertinggal).
-6. **Belum** — retry chunk yang gagal permanen tanpa mengulang chunk sukses.
+6. **Selesai** — retry chunk yang gagal tanpa mengulang chunk sukses, dengan batas percobaan keras.
 7. **Belum** — penjadwalan recovery otomatis (scheduler) dan sweep artefak orphan.
-8. **Belum** — wiring UI/API resume/progress per chunk.
+8. **Selesai** — wiring UI/API: objek `transcription` pada status, endpoint retry web + API, tombol "Coba Lagi Transkripsi" di UI.
 
 **Acceptance:** chunk sukses tidak diulang pada retry normal; gagal satu chunk mempertahankan hasil lain; worker restart dapat direkonsiliasi; duplicate dispatch tidak menimpa run baru atau menggandakan finalisasi; audio kecil dan transcript manual tetap bekerja.
 

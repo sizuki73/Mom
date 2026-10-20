@@ -69,10 +69,22 @@ class ChunkPlanner
 
     /**
      * Run aktif sebelumnya tidak boleh menulis transcript lagi setelah audio
-     * baru replaces run tersebut.
+     * baru replaces run tersebut. Artefak chunk run lama ikut dibersihkan.
      */
     public function supersedeActiveRuns(Meeting $meeting): void
     {
+        $stale = TranscriptionRun::query()
+            ->where('meeting_id', $meeting->id)
+            ->whereIn('status', [
+                TranscriptionRun::STATUS_PENDING,
+                TranscriptionRun::STATUS_PROCESSING,
+            ])
+            ->get(['run_id']);
+
+        if ($stale->isEmpty()) {
+            return;
+        }
+
         TranscriptionRun::query()
             ->where('meeting_id', $meeting->id)
             ->whereIn('status', [
@@ -83,5 +95,9 @@ class ChunkPlanner
                 'status' => TranscriptionRun::STATUS_SUPERSEDED,
                 'finished_at' => now(),
             ]);
+
+        foreach ($stale as $run) {
+            Storage::disk('local')->deleteDirectory('chunks/'.$run->run_id);
+        }
     }
 }

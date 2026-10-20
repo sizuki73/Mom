@@ -166,6 +166,7 @@
         <button class="btn btn-ghost" id="emailBtn">✉️ Email</button>
         <button class="btn btn-ghost" id="copyWaBtn">📋 Salin Ringkasan</button>
         <button class="btn btn-ghost" id="whatsappBtn">💬 WhatsApp</button>
+        <button class="btn btn-ghost" id="retryTranscriptionBtn" style="display:none;">🔁 Coba Lagi Transkripsi</button>
       </div>
     </div>
     <div class="doc-body" id="docBody">

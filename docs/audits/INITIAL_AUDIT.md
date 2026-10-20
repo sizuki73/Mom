@@ -98,3 +98,14 @@ Test flaky pada [UserManagementTest](../../tests/Feature/Admin/UserManagementTes
 | Uji manual MySQL | unique `(run_id, chunk_index)` ditolak; cascade `meeting_id` menghapus run + chunk |
 
 Menambah 14 test: pipeline chunk (manifest, klaim atomik, tidak mengulang chunk sukses, finalizer idempoten, run superseded pada jalur inline maupun chunked, jalur inline, jalur chunked generate, recovery) dan penyesuaian `AudioTranscriberTest` setelah pemecahan segmentasi dipindah ke `ChunkPlanner`.
+
+### Revisi 2026-10-20 — setelah retry chunk & wiring resume
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **197 tests passed, 1120 assertions** |
+| `vendor/bin/pint --test --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+| Uji manual browser (agent-browser, server lokal) | Tombol "Coba Lagi Transkripsi" tampil dengan judul "1 dari 3 bagian gagal dan masih bisa dicoba ulang"; klik → POST berhasil → notice "Mengulang 1 bagian yang gagal" → status server `transcribing`, `failed_chunks` 0, `can_retry` false |
+
+Menambah 12 test (`TranscriptionRetryTest`): retry hanya me-reset chunk `failed`, chunk `succeeded` utuh, `attempts` kumulatif, batas 3 percobaan, penolakan tanpa run gagal, penolakan milik user lain, endpoint API setara web, objek `transcription` pada status, artefak bertahan saat gagal dan terhapus setelah sukses, artefak run lama terhapus saat superseded.

@@ -5,7 +5,7 @@ Aplikasi Laravel untuk mengubah rekaman atau jalannya rapat menjadi notulen (Min
 ## Fitur
 
 - **Dua jalur transkripsi**: unggah audio (mp3, wav, m4a, webm, ogg, flac) atau rekam langsung lewat Web Speech API di browser.
-- **Audio besar**: file di atas 24 MiB dipotong menjadi segmen 600 detik oleh FFmpeg, lalu tiap segmen diproses sebagai unit kerja terpisah dengan klaim atomik. Transkripsi yang sudah berhasil tidak diulang saat retry, dan transcript digabung satu kali oleh finalizer.
+- **Audio besar**: file di atas 24 MiB dipotong menjadi segmen 600 detik oleh FFmpeg, lalu tiap segmen diproses sebagai unit kerja terpisah dengan klaim atomik. Transkripsi yang sudah berhasil tidak diulang saat retry, dan transcript digabung satu kali oleh finalizer. Jika sebagian segmen gagal, tombol "Coba Lagi Transkripsi" mengulang hanya segmen yang gagal (maksimum 3 percobaan per segmen).
 - **MoM terstruktur**: prompt menghasilkan 17 bagian (executive summary, keputusan, action plan, analisa masalah, risiko, open issues, prioritas, follow-up, dan lainnya).
 - **Ringkasan cepat**: ringkasan tiga bagian tanpa pipeline penuh.
 - **Riwayat rapat**: lihat, edit, unduh Markdown/PDF, dan hapus meeting sesuai hak akses (owner atau admin).
@@ -116,7 +116,7 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 185 test / 1074 assertions)
+php artisan test                 # suite (baseline 197 test / 1120 assertions)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build
