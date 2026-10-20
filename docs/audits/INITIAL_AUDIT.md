@@ -87,3 +87,14 @@ Suite bertambah karena pekerjaan resume generasi dan perbaikan test flaky:
 | `node --check public/js/mom.js` | exit 0 |
 
 Test flaky pada [UserManagementTest](../../tests/Feature/Admin/UserManagementTest.php) diperbaiki: nama acak faker yang mengandung apostrof tidak cocok dengan `Js::from` yang meng-escape `'` menjadi `\u0027`. Angka 160/990 di atas tetap sebagai catatan audit awal pada commit `2677651`.
+
+### Revisi 2026-10-20 — setelah Fase 1 (pipeline chunk)
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **185 tests passed, 1074 assertions** |
+| `vendor/bin/pint --test --dirty` | passed |
+| `php artisan migrate --force` (MySQL lokal) | `2026_10_20_120000_create_meeting_transcription_tables` DONE |
+| Uji manual MySQL | unique `(run_id, chunk_index)` ditolak; cascade `meeting_id` menghapus run + chunk |
+
+Menambah 14 test: pipeline chunk (manifest, klaim atomik, tidak mengulang chunk sukses, finalizer idempoten, run superseded pada jalur inline maupun chunked, jalur inline, jalur chunked generate, recovery) dan penyesuaian `AudioTranscriberTest` setelah pemecahan segmentasi dipindah ke `ChunkPlanner`.

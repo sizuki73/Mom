@@ -5,7 +5,7 @@ Aplikasi Laravel untuk mengubah rekaman atau jalannya rapat menjadi notulen (Min
 ## Fitur
 
 - **Dua jalur transkripsi**: unggah audio (mp3, wav, m4a, webm, ogg, flac) atau rekam langsung lewat Web Speech API di browser.
-- **Audio besar**: file di atas 24 MiB dipotong menjadi segmen 600 detik oleh FFmpeg sebelum dikirim ke provider STT.
+- **Audio besar**: file di atas 24 MiB dipotong menjadi segmen 600 detik oleh FFmpeg, lalu tiap segmen diproses sebagai unit kerja terpisah dengan klaim atomik. Transkripsi yang sudah berhasil tidak diulang saat retry, dan transcript digabung satu kali oleh finalizer.
 - **MoM terstruktur**: prompt menghasilkan 17 bagian (executive summary, keputusan, action plan, analisa masalah, risiko, open issues, prioritas, follow-up, dan lainnya).
 - **Ringkasan cepat**: ringkasan tiga bagian tanpa pipeline penuh.
 - **Riwayat rapat**: lihat, edit, unduh Markdown/PDF, dan hapus meeting sesuai hak akses (owner atau admin).
@@ -71,7 +71,9 @@ php artisan queue:work database --queue=transcribe --tries=2 --timeout=7200
 php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 ```
 
-`dev.bat` tersedia untuk Windows, tetapi saat ini belum memilih queue bernama. Gunakan perintah eksplisit di atas sampai script diperbarui.
+`dev.bat` (Windows) menjalankan server dan satu worker dengan `--queue=transcribe,generate` serta `DB_QUEUE_RETRY_AFTER=7300`. Untuk produksi, jalankan worker terpisah per queue memakai perintah di atas.
+
+Jika worker mati di tengah pemrosesan audio besar, jalankan `php artisan mom:recover-transcriptions` untuk mengembalikan chunk yang menggantung ke antrean dan menyelesaikan run yang transkripsinya sudah lengkap.
 
 ## Konfigurasi provider AI
 
@@ -114,7 +116,7 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 171 test / 1019 assertions)
+php artisan test                 # suite (baseline 185 test / 1074 assertions)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build

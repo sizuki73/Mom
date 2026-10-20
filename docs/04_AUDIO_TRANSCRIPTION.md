@@ -14,7 +14,7 @@ Transkripsi browser menggunakan Web Speech API adalah jalur berbeda; ia tidak me
 
 ## Inline vs segmentasi
 
-Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmenter](../app/Services/AudioSegmenter.php).
+Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmenter](../app/Services/AudioSegmenter.php), [MeetingTranscriber](../app/Services/MeetingTranscriber.php), [ChunkPlanner](../app/Services/ChunkPlanner.php).
 
 | Parameter | Nilai source |
 |---|---|
@@ -23,14 +23,28 @@ Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmente
 | Panjang segment | 600 detik |
 | Format hasil | MP3, 64 kbps, mono, 16 kHz |
 | Penamaan | `seg_%03d.mp3`, mulai 1; file diurutkan menurut nama |
-| Panggilan STT | Serial dalam satu job, bukan job per segment |
-| Merge | Gabung dengan newline, normalisasi 3+ newline menjadi 2 |
-
-File yang kecil secara byte bisa panjang secara durasi dan tetap dikirim inline. Tidak ada overlap, deduplikasi batas, timestamp absolut, atau checkpoint transcript per segment.
+| Lokasi chunk | `chunks/{run_id}/` pada disk `local` |
+| Panggilan STT | Satu chunk per job `TranscribeMeetingChunk` |
+| Merge | Digabung oleh finalizer berdasarkan `chunk_index` naik |
 
 **Catatan satuan:** 24 MiB tidak otomatis lebih kecil dari limit provider yang mendefinisikan “25 MB” sebagai 25.000.000 byte. Konfirmasi limit byte dan overhead multipart sebelum menjamin semua file inline aman. Angka limit dan model provider tidak dijamin tetap oleh source aplikasi.
 
 FFmpeg dijalankan dengan `proc_open`; stdout/stderr dialihkan ke file untuk menghindari pipe penuh. FFprobe dipakai untuk menghitung progress encoding. Bila durasi tidak terbaca, progress encoding granular dapat tidak tersedia; itu berbeda dari kegagalan STT.
+
+## Pipeline chunk (Fase 1)
+
+Audio besar tidak lagi diproses serial dalam satu job. Alurnya:
+
+1. [ChunkPlanner](../app/Services/ChunkPlanner.php) membuat run (UUID v4) dan baris chunk, lalu memotong audio ke `chunks/{run_id}/`.
+2. Tiap chunk didispatch sebagai job [TranscribeMeetingChunk](../app/Jobs/TranscribeMeetingChunk.php) di queue `transcribe`.
+3. Job memakai klaim atomik: conditional update `pending → processing` dengan `attempts` dan `claimed_at`. Worker kedua pada chunk yang sama keluar tanpa memanggil STT.
+4. Chunk `succeeded` tidak pernah diproses ulang; `attempts` bertambah hanya saat klaim.
+5. Saat seluruh chunk selesai, [FinalizeMeetingTranscript](../app/Jobs/FinalizeMeetingTranscript.php) menggabungkan transcript berdasarkan `chunk_index`, menulis `meetings.transcript` **satu kali**, dan menghapus artefak chunk.
+6. Bila run memakai `follow_up = generate`, finalizer menjadwalkan ulang [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) untuk tahap generasi.
+
+Audio kecil tetap memakai jalur inline: satu permintaan STT, tanpa tabel run/chunk.
+
+Recovery: `php artisan mom:recover-transcriptions` mengembalikan chunk yang klaimnya terlalu lama ke status `pending` lalu menjadwalkannya ulang, dan menjalankan finalizer untuk run yang seluruh chunk-nya selesai tetapi belum difinalisasi.
 
 ## Penyimpanan dan lifecycle
 
@@ -39,8 +53,8 @@ Dengan `FILESYSTEM_DISK=local`:
 | Artefak | Lokasi relatif disk local | Lifecycle aktual |
 |---|---|---|
 | Upload asli | `uploads/meetings/` | Disimpan saat upload; dihapus setelah transcript sukses disimpan |
-| Segment sementara | `tmp/segment-{unique}/` | Dibuat untuk file besar; dihapus pada blok `finally` |
-| Transcript | `meetings.transcript` | Persist setelah keseluruhan panggilan transkripsi sukses |
+| Chunk terpotong | `chunks/{run_id}/` | Dibuat untuk file besar; dihapus finalizer setelah run terminal |
+| Transcript | `meetings.transcript` | Ditulis satu kali oleh finalizer (jalur chunk) atau langsung (jalur inline) |
 | PDF | `pdfs/mom-{id}.pdf` | Dibuat saat generasi; dihapus saat meeting dihapus melalui controller |
 
 Root local adalah `storage/app/private`. Pada exception biasa, cleanup segment tetap berjalan; hard kill/power loss dapat meninggalkan temporary files. Penghapusan audio asli setelah STT berarti kegagalan LLM berikutnya dapat menyisakan transcript tanpa audio asli.
@@ -83,7 +97,7 @@ php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 | RuntimeException | Meeting ditandai `failed` |
 | Exception tak tertangani / upaya habis | Callback `failed()` memperbarui meeting |
 
-Retry koneksi mengulangi alur job, bukan hanya segmen gagal. Belum ada jaminan idempotency atau resume setelah beberapa segmen sukses. Error meeting yang ditangani dapat tidak menghasilkan baris `failed_jobs`.
+Pada jalur chunk, kegagalan koneksi melepas klaim chunk (kembali ke `pending`) lalu error dilempar agar queue mencoba ulang; chunk yang sudah `succeeded` tidak pernah diulang. Error HTTP pada satu chunk menandai chunk dan run `failed`, tetapi chunk lain yang sedang berjalan tetap boleh selesai. Error meeting yang ditangani dapat tidak menghasilkan baris `failed_jobs`.
 
 ## Troubleshooting
 
@@ -93,7 +107,8 @@ Retry koneksi mengulangi alur job, bukan hanya segmen gagal. Belum ada jaminan i
 4. **Segmentasi gagal:** pastikan FFmpeg/FFprobe tersedia di PATH milik worker, `proc_open` diperbolehkan, serta codec tersedia.
 5. **HTTP 401/429/5xx:** periksa slot/provider/model dan kategori error; jangan menganggap tries job sudah menangani rate limit.
 6. **UI berhenti tetapi job masih aktif:** cek status persisted dan worker; tidak ada route cancel saat ini. Mengulangi klik dapat menambah pekerjaan.
+7. **Chunk menggantung di `processing`:** jalankan `php artisan mom:recover-transcriptions` untuk mengembalikan klaim lama ke `pending` dan menjadwalkannya ulang.
 
-Tes terkait: [AudioSegmenterTest](../tests/Unit/AudioSegmenterTest.php), [AudioTranscriberTest](../tests/Unit/AudioTranscriberTest.php), [JobQueueRoutingTest](../tests/Unit/JobQueueRoutingTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php).
+Tes terkait: [AudioSegmenterTest](../tests/Unit/AudioSegmenterTest.php), [AudioTranscriberTest](../tests/Unit/AudioTranscriberTest.php), [JobQueueRoutingTest](../tests/Unit/JobQueueRoutingTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php), [ChunkedTranscriptionTest](../tests/Feature/Meeting/ChunkedTranscriptionTest.php).
 
 Rancangan pengganti yang resumable: [Target Architecture](10_TARGET_ARCHITECTURE.md). Perubahan konfigurasi/script yang masih diperlukan: [Gap Analysis](09_GAP_ANALYSIS.md).

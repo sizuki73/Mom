@@ -1,7 +1,7 @@
 # ADR 0001 — Storage dan retensi artefak audio
 
 - Status keputusan: Accepted
-- Status implementasi: belum dimulai
+- Status implementasi: sebagian diterapkan (2026-10-20) — lokasi `chunks/{run_id}/` sudah dipakai; audio asli dihapus setelah transkripsi sukses.
 - Tanggal dibuat: 2026-10-20
 - Tanggal diterima: 2026-10-20
 - Baseline source: `master` / `111b07c`

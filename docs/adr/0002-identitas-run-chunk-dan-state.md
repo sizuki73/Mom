@@ -1,7 +1,7 @@
 # ADR 0002 — Identitas run transkripsi, chunk, dan state pipeline
 
 - Status keputusan: Accepted
-- Status implementasi: belum dimulai
+- Status implementasi: sebagian diterapkan (2026-10-20) — tabel run/chunk, klaim atomik, dan finalizer idempoten sudah ada; retry chunk gagal permanen dan resume antar-run belum.
 - Tanggal dibuat: 2026-10-20
 - Tanggal diterima: 2026-10-20
 - Baseline source: `master` / `111b07c`

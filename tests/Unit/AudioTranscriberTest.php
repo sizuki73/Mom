@@ -5,182 +5,65 @@ namespace Tests\Unit;
 use App\Exceptions\NineRouterException;
 use App\Models\AiSetting;
 use App\Models\User;
-use App\Services\AudioSegmenter;
 use App\Services\AudioTranscriber;
 use App\Services\NineRouterClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
-use Mockery;
 use Tests\TestCase;
 
 class AudioTranscriberTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_small_file_takes_fast_path_without_segmenting(): void
+    public function test_inline_threshold_is_24_mib(): void
     {
-        Storage::fake('local');
-        Http::fake(['*/audio/transcriptions' => Http::response(['text' => 'Halo'])]);
-
-        $user = $this->userWithSettings();
-        $setting = AiSetting::forUser($user);
-
-        Storage::disk('local')->put('uploads/kecil.mp3', 'audio-kecil');
-
-        $segmenter = Mockery::mock(AudioSegmenter::class);
-        $segmenter->shouldNotReceive('segment');
-
-        $progress = [];
-
-        $out = (new AudioTranscriber($segmenter))->transcribe(
-            NineRouterClient::forUser($user),
-            Storage::disk('local')->path('uploads/kecil.mp3'),
-            $setting,
-            function (int $i, int $total) use (&$progress): void {
-                $progress[] = [$i, $total];
-            },
-        );
-
-        $this->assertSame('Halo', $out);
-        $this->assertSame([], $progress);
+        $this->assertSame(24 * 1024 * 1024, AudioTranscriber::INLINE_MAX_BYTES);
     }
 
-    public function test_large_file_is_chunked_and_progress_reported(): void
+    public function test_single_file_is_transcribed_in_one_request(): void
     {
-        Storage::fake('local');
-        Http::fake(['*/audio/transcriptions' => Http::sequence()
-            ->push(['text' => 'Bagian satu.'])
-            ->push(['text' => 'Bagian dua.'])
-            ->push(['text' => 'Bagian tiga.'])]);
+        Http::fake(['*/audio/transcriptions' => Http::response(['text' => 'Halo dunia'])]);
 
         $user = $this->userWithSettings();
-        $setting = AiSetting::forUser($user);
 
-        $original = $this->putLargeOriginal('uploads/besar.mp3');
-
-        $segmenter = Mockery::mock(AudioSegmenter::class);
-        $segmenter->shouldReceive('segment')->once()->andReturnUsing(
-            function (string $input, string $outputDir): array {
-                @mkdir($outputDir, 0755, true);
-
-                $files = [];
-
-                foreach ([1, 2, 3] as $n) {
-                    $path = $outputDir.DIRECTORY_SEPARATOR.'seg_'.sprintf('%03d', $n).'.mp3';
-                    file_put_contents($path, 'seg-'.$n);
-                    $files[] = $path;
-                }
-
-                return $files;
-            },
-        );
-
-        $progress = [];
-
-        $out = (new AudioTranscriber($segmenter))->transcribe(
+        $text = (new AudioTranscriber)->transcribe(
             NineRouterClient::forUser($user),
-            $original,
-            $setting,
-            function (int $i, int $total) use (&$progress): void {
-                $progress[] = [$i, $total];
-            },
+            $this->audioFile(),
+            AiSetting::forUser($user),
         );
 
-        $this->assertSame("Bagian satu.\nBagian dua.\nBagian tiga.", $out);
-        $this->assertSame([[1, 3], [2, 3], [3, 3]], $progress);
-        $this->assertSame([], Storage::disk('local')->allFiles('tmp'), 'Direktori segmen harus dibersihkan.');
+        $this->assertSame('Halo dunia', $text);
+
+        Http::assertSentCount(1);
+        Http::assertSent(function ($request): bool {
+            return str_contains($request->url(), '/audio/transcriptions')
+                && str_contains($request->body(), 'whisper-1')
+                && str_contains($request->body(), 'language');
+        });
     }
 
-    public function test_stt_failure_cleans_segments_but_keeps_original(): void
+    public function test_unauthorized_response_raises_provider_exception(): void
     {
-        Storage::fake('local');
         Http::fake(['*/audio/transcriptions' => Http::response('Unauthorized', 401)]);
 
         $user = $this->userWithSettings();
-        $setting = AiSetting::forUser($user);
 
-        $original = $this->putLargeOriginal('uploads/besar.mp3');
+        $this->expectException(NineRouterException::class);
 
-        $segmenter = Mockery::mock(AudioSegmenter::class);
-        $segmenter->shouldReceive('segment')->once()->andReturnUsing(
-            function (string $input, string $outputDir): array {
-                @mkdir($outputDir, 0755, true);
-
-                $path = $outputDir.DIRECTORY_SEPARATOR.'seg_001.mp3';
-                file_put_contents($path, 'seg-1');
-
-                return [$path];
-            },
-        );
-
-        try {
-            (new AudioTranscriber($segmenter))->transcribe(
-                NineRouterClient::forUser($user),
-                $original,
-                $setting,
-            );
-
-            $this->fail('Seharusnya melempar NineRouterException.');
-        } catch (NineRouterException) {
-            // expected
-        }
-
-        $this->assertSame([], Storage::disk('local')->allFiles('tmp'), 'Direktori segmen harus dibersihkan.');
-        Storage::disk('local')->assertExists('uploads/besar.mp3');
-    }
-
-    public function test_merge_collapses_extra_blank_lines(): void
-    {
-        Storage::fake('local');
-        Http::fake(['*/audio/transcriptions' => Http::sequence()
-            ->push(['text' => 'A'])
-            ->push(['text' => "B\n\n\n"])]);
-
-        $user = $this->userWithSettings();
-        $setting = AiSetting::forUser($user);
-
-        $original = $this->putLargeOriginal('uploads/besar.mp3');
-
-        $segmenter = Mockery::mock(AudioSegmenter::class);
-        $segmenter->shouldReceive('segment')->once()->andReturnUsing(
-            function (string $input, string $outputDir): array {
-                @mkdir($outputDir, 0755, true);
-
-                $files = [];
-
-                foreach ([1, 2] as $n) {
-                    $path = $outputDir.DIRECTORY_SEPARATOR.'seg_'.sprintf('%03d', $n).'.mp3';
-                    file_put_contents($path, 'seg-'.$n);
-                    $files[] = $path;
-                }
-
-                return $files;
-            },
-        );
-
-        $out = (new AudioTranscriber($segmenter))->transcribe(
+        (new AudioTranscriber)->transcribe(
             NineRouterClient::forUser($user),
-            $original,
-            $setting,
+            $this->audioFile(),
+            AiSetting::forUser($user),
         );
-
-        $this->assertSame("A\nB", $out);
     }
 
-    /**
-     * File asli berukuran di atas INLINE_MAX_BYTES tanpa mengalokasikan byte nyata.
-     */
-    private function putLargeOriginal(string $relativePath): string
+    private function audioFile(): string
     {
-        $absolute = Storage::disk('local')->path($relativePath);
-        @mkdir(dirname($absolute), 0755, true);
+        $path = tempnam(sys_get_temp_dir(), 'mom_audio_');
 
-        $handle = fopen($absolute, 'wb');
-        ftruncate($handle, AudioTranscriber::INLINE_MAX_BYTES + 1);
-        fclose($handle);
+        file_put_contents($path, 'byte-audio');
 
-        return $absolute;
+        return $path;
     }
 
     private function userWithSettings(array $overrides = []): User

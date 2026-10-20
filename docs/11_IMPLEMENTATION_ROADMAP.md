@@ -40,18 +40,20 @@ Deliverable kecil:
 
 ## Fase 1 — Resumable audio processing (prioritas utama)
 
-**Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted. Skema tabel final, concurrency worker, dan kontrak resume masih perlu dieksplorasi sebelum migration ditulis.
+**Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted.
+
+**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, dan perintah recovery. Yang belum: retry chunk gagal permanen, resume antar-run, dan penjadwalan recovery otomatis.
 
 Urutan delivery:
 
-1. Desain run/chunk identity, status, lease, error category, retry budget, dan compatibility projection.
-2. Migration additive manifest minimal, constraint/index, serta repository/layanan persist hasil.
-3. Segment planner menulis manifest dan file yang dapat dipakai kembali.
-4. Job per chunk dengan atomic claim, cek run aktif, dan penyimpanan hasil independen.
-5. Finalizer idempoten, ordered merge, validasi completeness, dan update transcript legacy.
-6. Recovery untuk stale claim/run dan retry hanya unit gagal yang eligible.
-7. Retention cleanup berdasarkan status/run yang masih membutuhkan data.
-8. Jalur UI/API resume/progress yang kompatibel, setelah kontrak diputuskan.
+1. **Selesai** — migration additive tabel run/chunk; model `TranscriptionRun`/`TranscriptionChunk`.
+2. **Selesai** — segment planner menulis manifest dan file chunk yang dapat dipakai ulang.
+3. **Selesai** — job per chunk dengan atomic claim; chunk sukses tidak pernah diproses ulang.
+4. **Selesai** — finalizer idempoten, ordered merge, validasi completeness, satu penulisan `meetings.transcript`.
+5. **Selesai** — recovery via `php artisan mom:recover-transcriptions` (klaim basi + finalizer tertinggal).
+6. **Belum** — retry chunk yang gagal permanen tanpa mengulang chunk sukses.
+7. **Belum** — penjadwalan recovery otomatis (scheduler) dan sweep artefak orphan.
+8. **Belum** — wiring UI/API resume/progress per chunk.
 
 **Acceptance:** chunk sukses tidak diulang pada retry normal; gagal satu chunk mempertahankan hasil lain; worker restart dapat direkonsiliasi; duplicate dispatch tidak menimpa run baru atau menggandakan finalisasi; audio kecil dan transcript manual tetap bekerja.
 

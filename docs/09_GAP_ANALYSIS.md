@@ -8,8 +8,8 @@ Dokumen ini menyandingkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dengan
 
 | ID induk | Hasil pemeriksaan | Bukti dan dampak | Tindak lanjut |
 |---|---|---|---|
-| ASIS-01 | Masih berlaku | [Migrations](../database/migrations) belum mempunyai entity chunk | P0: desain manifest/checkpoint sebelum job per chunk |
-| ASIS-02 | Masih berlaku | [AudioTranscriber](../app/Services/AudioTranscriber.php) melakukan loop STT serial dan menyimpan hasil sementara di memori | P0: persist per unit; retry tidak mengulang hasil sukses |
+| ASIS-01 | **Sebagian selesai** — tabel run/chunk sudah ada; entity chunk(transcript) belum | Manifest `meeting_transcription_runs` + `meeting_transcription_chunks` sudah dipakai; segmentasi dalam unit kerja, timestamp belum | P1: transcript terstruktur per segmen |
+| ASIS-02 | **Sebagian selesai** | STT per chunk sudah terpisah job; chunk `succeeded` tidak diulang, tetapi chunk `failed` permanen belum di-retry | P1: retry chunk yang gagal tanpa mengulang chunk sukses |
 | ASIS-03 | Masih berlaku | [Meeting schema](03_DATABASE.md): transcript longText tunggal | P0/P1: format segmen dengan kompatibilitas full transcript |
 | ASIS-04 | Masih berlaku | [PromptBuilder](../app/Services/PromptBuilder.php) menerima transcript utuh | P1: ukur context/usage lalu batasi unit analisis |
 | ASIS-05 | Timeout job mengungguli opsi worker; dev.bat worker belum memilih queue bernama → **sebagian sudah diperbaiki** | `dev.bat` kini pakai `--queue=transcribe,generate` dan `DB_QUEUE_RETRY_AFTER=7300`; precedence timeout worker vs job tetap berlaku, native Windows tidak setara PCNTL Linux | P0: selaraskan worker, queue, lease, PCNTL, dan process manager |
@@ -27,7 +27,7 @@ Dokumen ini menyandingkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dengan
 |---|---|---|
 | GAP-01 | [queue.php](../config/queue.php) fallback `retry_after=90`, job timeout 7200 | P0: default/example/runtime harus konsisten; rekomendasi lease baseline 7300, verifikasi runtime terpisah |
 | GAP-02 | [HandlesMeetingFailures](../app/Jobs/Concerns/HandlesMeetingFailures.php) menangani HTTP 429/5xx sebagai gagal tanpa retry queue | P0: klasifikasi transient vs permanent, retry/backoff terbatas, dan test biaya/duplikasi |
-| GAP-03 | Segmen dihapus dalam `finally`; audio asli dihapus setelah STT sukses | P0/P1: retensi recovery dan playback harus didesain, bukan sekadar memindahkan cleanup |
+| GAP-03 | **Sebagian selesai** — chunk punya identitas persisten, klaim atomik, dan finalizer idempoten; audio asli dihapus hanya setelah transkripsi sukses | Chunk gagal permanen belum bisa di-retry tanpa audio asli; chunk yang gagal tidak di-resume antar-run | P1: kebijakan retensi audio + retry per chunk yang gagal |
 | GAP-04 | UI polling 10/60 menit, job timeout dua jam, pesan final timeout masih “1 jam” | P1: selaraskan UX, status, dan observability; berhenti polling bukan cancel |
 | GAP-05 | **Selesai** — [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) menggabungkan kelanjutan model dengan Markdown lama lewat [MarkdownMerger](../app/Services/MarkdownMerger.php) | Prefix lama dipertahankan, duplikasi batas sambungan dibersihkan satu kali, dokumen yang ditulis ulang dari awal diganti | Bisa diuji tanpa provider: [MarkdownMergerTest](../tests/Unit/MarkdownMergerTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php) |
 | GAP-06 | Settings controller capability-aware, helper lama client masih probe `/models/stt`; Groq test juga memakai probe tersebut | P1: konsolidasi discovery/test per kapabilitas dengan kontrak dan caller yang jelas |

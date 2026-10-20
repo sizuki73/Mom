@@ -32,13 +32,14 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 171 test / 1019 assertions
+php artisan test                 # suite; baseline 185 test / 1074 assertions
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
 php artisan route:list --except-vendor
 php artisan serve                # server lokal
 php artisan migrate --seed       # database lokal; seeder admin khusus development
+php artisan mom:recover-transcriptions   # pulihkan chunk transkripsi yang menggantung
 ```
 
 Worker queue harus dijalankan terpisah untuk kedua nama queue:

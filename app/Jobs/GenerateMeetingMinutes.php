@@ -5,8 +5,9 @@ namespace App\Jobs;
 use App\Jobs\Concerns\HandlesMeetingFailures;
 use App\Models\AiSetting;
 use App\Models\Meeting;
-use App\Services\AudioTranscriber;
+use App\Models\TranscriptionRun;
 use App\Services\MarkdownMerger;
+use App\Services\MeetingTranscriber;
 use App\Services\MomPdfGenerator;
 use App\Services\NineRouterClient;
 use App\Services\PromptBuilder;
@@ -16,7 +17,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 
 class GenerateMeetingMinutes implements ShouldQueue
 {
@@ -56,10 +56,11 @@ class GenerateMeetingMinutes implements ShouldQueue
             if ($meeting->audio_path !== null && trim((string) $meeting->transcript) === '') {
                 $meeting->update(['status' => 'transcribing', 'error_message' => null]);
 
-                $transcript = app(AudioTranscriber::class)->transcribe(
-                    $client,
-                    Storage::disk('local')->path((string) $meeting->audio_path),
+                $run = app(MeetingTranscriber::class)->transcribe(
+                    $meeting,
+                    $user,
                     $setting,
+                    TranscriptionRun::FOLLOW_UP_GENERATE,
                     function (int $index, int $total) use ($meeting): void {
                         $meeting->update([
                             'progress_note' => "Mentranskripsi bagian {$index}/{$total}…",
@@ -74,17 +75,14 @@ class GenerateMeetingMinutes implements ShouldQueue
                     },
                 );
 
-                $storedPath = (string) $meeting->audio_path;
+                if ($run !== null) {
+                    // Audio besar diproses per chunk; finalizer menjadwalkan
+                    // ulang job ini setelah transcript selesai.
+                    $meeting->update([
+                        'progress_note' => "Menyiapkan {$run->total_chunks} bagian audio…",
+                    ]);
 
-                $meeting->update([
-                    'transcript' => $transcript,
-                    'progress_percent' => null,
-                    'progress_note' => 'Transkripsi selesai ('.mb_strlen($transcript).' karakter)',
-                ]);
-
-                if ($storedPath !== '') {
-                    Storage::disk('local')->delete($storedPath);
-                    $meeting->update(['audio_path' => null]);
+                    return;
                 }
             }
 

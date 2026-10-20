@@ -88,9 +88,48 @@ Key tersembunyi dari serialisasi model. `APP_KEY` diperlukan untuk dekripsi; pen
 
 Keberadaan `job_batches` belum berarti pipeline audio sudah memakai batching. Keberadaan `password_reset_tokens` juga tidak membuktikan adanya UI reset password. `sessions.user_id` di migration adalah nullable/indexed tanpa constraint foreign key eksplisit.
 
+### Tabel transkripsi (Fase 1)
+
+Migration: [create_meeting_transcription_tables](../database/migrations/2026_10_20_120000_create_meeting_transcription_tables.php).
+
+`meeting_transcription_runs` — satu upaya mentranskripsi satu file audio untuk satu meeting.
+
+| Kolom | Fungsi |
+|---|---|
+| `id` | PK auto-increment |
+| `run_id` | UUID v4, unik; identitas run dan nama direktori chunk |
+| `meeting_id` | FK ke `meetings`, `cascadeOnDelete` |
+| `status` | varchar(32): `pending` / `processing` / `succeeded` / `failed` / `superseded` |
+| `follow_up` | varchar(32): `none` / `generate` — lanjut ke generasi MoM setelah transkripsi sukses |
+| `source_audio_path` | Path relatif upload asli; dipakai untuk hapus artefak setelah sukses |
+| `total_chunks`, `completed_chunks` | unsigned int, penghitung progres |
+| `error_message` | text nullable |
+| `started_at`, `finished_at` | timestamp nullable |
+
+Index: `(meeting_id, status)`. Unique: `run_id`.
+
+`meeting_transcription_chunks` — satu unit kerja STT.
+
+| Kolom | Fungsi |
+|---|---|
+| `id` | PK auto-increment |
+| `run_id` | UUID run; FK ke `meeting_transcription_runs.run_id`, `cascadeOnDelete` |
+| `chunk_index` | unsigned int, mulai dari 1 |
+| `status` | varchar(32): `pending` / `processing` / `succeeded` / `failed` |
+| `attempts` | unsigned int, bertambah setiap klaim |
+| `claimed_at` | timestamp nullable; dasar recovery chunk yang menggantung |
+| `path` | Path relatif chunk di disk |
+| `transcript` | longText nullable; hasil STT per chunk |
+| `error_message` | text nullable |
+| `started_at`, `finished_at` | timestamp nullable |
+
+Unique: `(run_id, chunk_index)`. Index: `(status, claimed_at)`.
+
+Diverifikasi di MySQL lokal: duplikat `(run_id, chunk_index)` ditolak, penghapusan meeting cascades ke run dan chunk.
+
 ## Entity yang belum ada
 
-`meeting_audio_chunks`, `transcript_segments`, `meeting_speakers`, `meeting_topics`, `meeting_decisions`, `meeting_action_items`, `meeting_risks`, `meeting_questions`, `meeting_ai_runs`, dan `meeting_artifacts` masih kandidat. Struktur, index, key idempotency, serta retensinya harus diputuskan lewat desain fase terkait; lihat [Target Architecture](10_TARGET_ARCHITECTURE.md).
+`transcript_segments`, `meeting_speakers`, `meeting_topics`, `meeting_decisions`, `meeting_action_items`, `meeting_risks`, `meeting_questions`, `meeting_ai_runs`, dan `meeting_artifacts` masih kandidat. Struktur, index, key idempotency, serta retensinya harus diputuskan lewat desain fase terkait; lihat [Target Architecture](10_TARGET_ARCHITECTURE.md).
 
 ## Aturan perubahan schema
 

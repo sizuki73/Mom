@@ -1,0 +1,187 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Meeting;
+use App\Models\TranscriptionChunk;
+use App\Models\TranscriptionRun;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Menggabungkan hasil seluruh chunk satu run menjadi transcript meeting.
+ *
+ * Finalizer adalah satu-satunya penulis `meetings.transcript`. Job ini idempoten:
+ * menjalankan dua kali untuk run yang sama tidak menulis transcript dua kali.
+ * Lihat docs/adr/0002-identitas-run-chunk-dan-state.md.
+ */
+class FinalizeMeetingTranscript implements ShouldQueue
+{
+    use Dispatchable;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
+
+    public int $timeout = 600;
+
+    public int $tries = 3;
+
+    public int $backoff = 5;
+
+    public function __construct(public string $runId)
+    {
+        $this->onQueue('transcribe');
+    }
+
+    public function handle(): void
+    {
+        $run = TranscriptionRun::query()->where('run_id', $this->runId)->first();
+
+        if ($run === null) {
+            return;
+        }
+
+        if (in_array($run->status, [
+            TranscriptionRun::STATUS_SUCCEEDED,
+            TranscriptionRun::STATUS_SUPERSEDED,
+        ], true)) {
+            return;
+        }
+
+        $chunks = TranscriptionChunk::query()
+            ->where('run_id', $this->runId)
+            ->orderBy('chunk_index')
+            ->get();
+
+        if ($chunks->isEmpty()) {
+            return;
+        }
+
+        $failed = $chunks->firstWhere('status', TranscriptionChunk::STATUS_FAILED);
+
+        if ($failed !== null) {
+            $this->failRun($run, (string) ($failed->error_message ?? 'Sebagian bagian gagal ditranskripsi.'));
+
+            return;
+        }
+
+        $notSucceeded = $chunks->firstWhere('status', '!=', TranscriptionChunk::STATUS_SUCCEEDED);
+
+        if ($notSucceeded !== null) {
+            // Masih ada chunk yang belum selesai; finalizer dijalankan ulang
+            // oleh chunk terakhir yang selesai.
+            return;
+        }
+
+        $text = $this->merge($chunks->pluck('transcript')->all());
+
+        $claimed = DB::transaction(function () use ($run, $text): bool {
+            $affected = TranscriptionRun::query()
+                ->where('run_id', $run->run_id)
+                ->whereIn('status', [
+                    TranscriptionRun::STATUS_PENDING,
+                    TranscriptionRun::STATUS_PROCESSING,
+                ])
+                ->update([
+                    'status' => TranscriptionRun::STATUS_SUCCEEDED,
+                    'finished_at' => now(),
+                ]);
+
+            if ($affected !== 1) {
+                return false;
+            }
+
+            Meeting::query()
+                ->whereKey($run->meeting_id)
+                ->update([
+                    'transcript' => $text,
+                    'status' => 'draft',
+                    'progress_percent' => null,
+                    'progress_note' => 'Transkripsi selesai ('.mb_strlen($text).' karakter)',
+                    'error_message' => null,
+                ]);
+
+            return true;
+        });
+
+        if (! $claimed) {
+            return;
+        }
+
+        $this->forgetSourceAudio($run);
+        $this->cleanup($run);
+
+        if ($run->follow_up === TranscriptionRun::FOLLOW_UP_GENERATE) {
+            GenerateMeetingMinutes::dispatch($run->meeting_id);
+        }
+    }
+
+    /**
+     * @param  list<string|null>  $parts
+     */
+    private function merge(array $parts): string
+    {
+        $texts = array_map(fn (?string $part): string => (string) $part, $parts);
+
+        return trim((string) preg_replace('/\n{3,}/', "\n\n", implode("\n", $texts)));
+    }
+
+    private function failRun(TranscriptionRun $run, string $message): void
+    {
+        DB::transaction(function () use ($run, $message): void {
+            TranscriptionRun::query()
+                ->where('run_id', $run->run_id)
+                ->whereIn('status', [
+                    TranscriptionRun::STATUS_PENDING,
+                    TranscriptionRun::STATUS_PROCESSING,
+                ])
+                ->update([
+                    'status' => TranscriptionRun::STATUS_FAILED,
+                    'error_message' => $message,
+                    'finished_at' => now(),
+                ]);
+
+            Meeting::query()
+                ->whereKey($run->meeting_id)
+                ->update([
+                    'status' => 'failed',
+                    'error_message' => $message,
+                ]);
+        });
+
+        $this->cleanup($run);
+    }
+
+    /**
+     * Artefak chunk dibersihkan setelah run mencapai status terminal.
+     */
+    private function cleanup(TranscriptionRun $run): void
+    {
+        Storage::disk('local')->deleteDirectory('chunks/'.$run->run_id);
+    }
+
+    /**
+     * Audio asli dihapus hanya setelah transcript berhasil tersimpan, agar
+     * file tetap tersedia saat run gagal dan pengguna ingin mencoba lagi.
+     */
+    private function forgetSourceAudio(TranscriptionRun $run): void
+    {
+        $sourcePath = (string) $run->source_audio_path;
+
+        if ($sourcePath === '') {
+            return;
+        }
+
+        Storage::disk('local')->delete($sourcePath);
+
+        Meeting::query()
+            ->whereKey($run->meeting_id)
+            ->where('audio_path', $sourcePath)
+            ->update(['audio_path' => null]);
+    }
+}

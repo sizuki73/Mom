@@ -25,7 +25,7 @@ Sumber dependency: [composer.json](../composer.json), [composer.lock](../compose
 - Login web/API dan aktivasi akun; admin membuat serta mengelola pengguna.
 - CRUD meeting, history, draft, pengisian ulang detail, dan autosave transkrip live.
 - Transkrip manual, Web Speech API, import teks dokumen di browser, dan upload audio.
-- STT langsung untuk file kecil dan segmentasi serial untuk file besar.
+- STT langsung untuk file kecil dan pemrosesan per chunk dengan manifest persisten untuk file besar.
 - Generasi MoM lewat chat streaming; UI mengambil progress/hasil parsial lewat polling.
 - Ringkasan cepat sinkron, PDF/Markdown, clipboard, cetak, serta bantuan berbagi WhatsApp/email di browser.
 - Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user.
@@ -36,7 +36,7 @@ Rincian route, batas fitur, serta test pemilik: [Feature Map](08_FEATURE_MAP.md)
 ## Alur yang harus dibedakan
 
 1. **Transkripsi saja:** upload → `TranscribeMeetingAudio` → transcript tersimpan → status `draft`. Tidak otomatis memulai generasi MoM.
-2. **Generasi:** `GenerateMeetingMinutes` men-transkripsi lebih dahulu hanya jika audio ada dan transcript kosong, lalu chat → PDF → `done`.
+2. **Generasi:** `GenerateMeetingMinutes` men-transkripsi lebih dahulu hanya jika audio ada dan transcript kosong, lalu chat → PDF → `done`. Untuk audio besar, transkripsi berjalan asinkron lewat chunk dan job generasi dijadwalkan ulang oleh finalizer.
 3. **Transkrip live:** Web Speech API menghasilkan teks di browser, lalu disimpan sebagai draft. Jalur ini bukan arsip rekaman audio server.
 4. **Ringkasan cepat:** request sinkron, bukan tahap persisten baru pada pipeline queue.
 
@@ -44,11 +44,9 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 
 ## Batas reliabilitas
 
-- Belum ada manifest chunk persistent, retry per chunk, recovery finalizer, atau lock idempotency pipeline.
-- Segmen sukses masih dikumpulkan di memori hingga seluruh transkripsi selesai; exception biasa memicu cleanup segmen sementara.
-- Audio asli dihapus setelah transcript berhasil disimpan. Playback berbasis timestamp memerlukan perubahan retensi terlebih dahulu.
-- `tries=2` bukan jaminan retry HTTP 429/5xx. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
+- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, dan finalizer idempoten. Yang belum ada: resume antar-run untuk chunk yang gagal permanen, dan penjadwalan recovery otomatis (perintah `mom:recover-transcriptions` harus dijalankan manual).
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
+- `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
 - `dev.bat` (Windows dev) kini memilih queue bernama `transcribe,generate`; pada produksi gunakan worker terpisah per queue. `retry_after` fallback repository tetap 90 detik.
 
 ## Hasil verifikasi terbaru

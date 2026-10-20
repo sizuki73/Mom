@@ -23,8 +23,8 @@ Status keputusan: `Proposed`, `Accepted`, `Rejected`, `Superseded`. Status imple
 
 | No | Judul | Status keputusan | Status implementasi | Tanggal |
 |---|---|---|---|---|
-| 0001 | [Storage dan retensi artefak audio](0001-storage-dan-retensi-artefak.md) | Accepted | belum dimulai | 2026-10-20 |
-| 0002 | [Identitas run transkripsi, chunk, dan state pipeline](0002-identitas-run-chunk-dan-state.md) | Accepted | belum dimulai | 2026-10-20 |
+| 0001 | [Storage dan retensi artefak audio](0001-storage-dan-retensi-artefak.md) | Accepted | sebagian | 2026-10-20 |
+| 0002 | [Identitas run transkripsi, chunk, dan state pipeline](0002-identitas-run-chunk-dan-state.md) | Accepted | sebagian | 2026-10-20 |
 
 Keduanya disetujui pemilik repository pada 20 Oktober 2026, sebelum implementasi Fase 1 dimulai. Isi keputusan dan alasannya ada di masing-masing file; ringkasan di sini bukan pengganti.
 
