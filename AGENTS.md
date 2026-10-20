@@ -50,7 +50,7 @@ php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 
 Catatan operasi penting:
 
-- `dev.bat` saat ini menjalankan worker **tanpa** `--queue`, sehingga job bernama dapat tertinggal. Gunakan perintah eksplisit di atas sampai script diperbaiki.
+- `dev.bat` (Windows dev) kini menjalankan worker dengan `--queue=transcribe,generate` dan `DB_QUEUE_RETRY_AFTER=7300`; gunakan perintah worker terpisah pada produksi atau sampai skrip diselaraskan.
 - Timeout pada job (7200) didahulukan Laravel atas opsi `--timeout` worker. `retry_after` adalah lease queue; jangan turunkan di bawah waktu eksekusi efektif + margin.
 - HTTP error provider (429/5xx) ditangani sebagai kegagalan meeting dan **tidak** otomatis di-retry hanya karena `--tries=2`.
 - Test memakai SQLite `:memory:`, `QUEUE_CONNECTION=sync`, dan FFmpeg dapat di-fake. Suite hijau bukan bukti concurrency/worker produksi.

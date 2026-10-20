@@ -49,7 +49,7 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 - Audio asli dihapus setelah transcript berhasil disimpan. Playback berbasis timestamp memerlukan perubahan retensi terlebih dahulu.
 - `tries=2` bukan jaminan retry HTTP 429/5xx. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Partial Markdown bukan checkpoint generasi yang andal.
-- `dev.bat` belum mengikuti antrean bernama; `retry_after` fallback repository masih 90 detik.
+- `dev.bat` (Windows dev) kini memilih queue bernama `transcribe,generate`; pada produksi gunakan worker terpisah per queue. `retry_after` fallback repository tetap 90 detik.
 
 ## Hasil verifikasi terbaru
 

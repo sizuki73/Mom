@@ -70,7 +70,7 @@ php artisan queue:work database --queue=transcribe --tries=2 --timeout=7200
 php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 ```
 
-`dev.bat` saat baseline hanya menjalankan worker tanpa `--queue`; gunakan perintah eksplisit di atas sampai script diperbaiki. Jika terdapat job lain di antrean `default`, sediakan worker terpisah atau konfigurasi konsumsi yang sesuai. Environment web dan worker harus memakai database/config yang sama.
+`dev.bat` (Windows dev) kini menjalankan worker dengan `--queue=transcribe,generate` dan `DB_QUEUE_RETRY_AFTER=7300`. Gunakan perintah worker terpisah pada produksi sampai skrip diselaraskan penuh. Jika terdapat job lain di antrean `default`, sediakan worker terpisah atau konfigurasi konsumsi yang sesuai. Environment web dan worker harus memakai database/config yang sama.
 
 ## Apa yang di-retry?
 

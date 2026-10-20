@@ -12,7 +12,7 @@ Dokumen ini menyandingkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dengan
 | ASIS-02 | Masih berlaku | [AudioTranscriber](../app/Services/AudioTranscriber.php) melakukan loop STT serial dan menyimpan hasil sementara di memori | P0: persist per unit; retry tidak mengulang hasil sukses |
 | ASIS-03 | Masih berlaku | [Meeting schema](03_DATABASE.md): transcript longText tunggal | P0/P1: format segmen dengan kompatibilitas full transcript |
 | ASIS-04 | Masih berlaku | [PromptBuilder](../app/Services/PromptBuilder.php) menerima transcript utuh | P1: ukur context/usage lalu batasi unit analisis |
-| ASIS-05 | Perlu koreksi sebab | [dev.bat](../dev.bat) memang memakai 1800, tetapi timeout job mengungguli opsi worker; masalah konkret lain: worker tidak menyebut queue bernama | P0: selaraskan worker, queue, lease, PCNTL, dan process manager |
+| ASIS-05 | Timeout job mengungguli opsi worker; dev.bat worker belum memilih queue bernama → **sebagian sudah diperbaiki** | `dev.bat` kini pakai `--queue=transcribe,generate` dan `DB_QUEUE_RETRY_AFTER=7300`; precedence timeout worker vs job tetap berlaku, native Windows tidak setara PCNTL Linux | P0: selaraskan worker, queue, lease, PCNTL, dan process manager |
 | ASIS-06 | Masih berlaku | [AudioSegmenter](../app/Services/AudioSegmenter.php) segment 600 detik tanpa overlap | P1: desain overlap dan uji deduplikasi sebelum mengaktifkan |
 | ASIS-07 | Masih berlaku | Parser mengembalikan teks; tidak ada timestamp/speaker persistence | P1: capability provider dan satuan waktu yang konsisten |
 | ASIS-08 | Masih berlaku | Action/decision/risk hanya bagian [prompt](06_MOM_INTELLIGENCE.md) | P1/P2: domain entity dan review setelah sumber dapat ditelusuri |
