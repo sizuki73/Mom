@@ -55,7 +55,7 @@ Urutan delivery:
 7. **Selesai** — sweep artefak orphan (`mom:prune-chunk-artifacts`) dan penjadwalan recovery otomatis via Laravel scheduler ([ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md)).
 8. **Selesai** — wiring UI/API: objek `transcription` pada status, endpoint retry web + API, tombol "Coba Lagi Transkripsi" di UI.
 
-Sisa Fase 1 yang belum dikerjakan: uji dua worker pada engine database deployment, uji crash setelah respons provider sebelum persist, dan uji storage/DB yang gagal saat persist. Ketiganya memerlukan environment berpasangan (Laravel queue dengan dua proses) dan belum dapat dibuktikan di suite SQLite lokal.
+Sisa Fase 1 yang belum dikerjakan: uji crash setelah respons provider sebelum persist, dan kegagalan storage/DB saat persist. Keduanya kini terverifikasi sebagian lewat [testsuite Concurrency](audits/INITIAL_AUDIT.md) yang memakai MySQL sungguhan dan dua proses worker nyata; yang tersisa adalah kegagalan persist di tengah (storage penuh / koneksi DB putus), yang memerlukan lingkungan yang dapat dikonfigurasi untuk memutus koneksi secara deterministik.
 
 **Acceptance:** chunk sukses tidak diulang pada retry normal; gagal satu chunk mempertahankan hasil lain; worker restart dapat direkonsiliasi; duplicate dispatch tidak menimpa run baru atau menggandakan finalisasi; audio kecil dan transcript manual tetap bekerja.
 

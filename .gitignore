@@ -41,3 +41,8 @@ Thumbs.db
 *.pdf
 
 docs/credential.md
+
+# Artefak testsuite concurrency (mock provider + worker log)
+/tests/Concurrency/support/*.log
+/tests/Concurrency/support/counter.txt
+/tests/Concurrency/support/slow

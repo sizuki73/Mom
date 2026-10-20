@@ -34,7 +34,7 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 271 test / 1282 assertions
+php artisan test                 # suite; baseline 272 test / 1283 assertions (+3 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
@@ -59,6 +59,7 @@ Catatan operasi penting:
 - Timeout pada job (7200) didahulukan Laravel atas opsi `--timeout` worker. `retry_after` adalah lease queue; jangan turunkan di bawah waktu eksekusi efektif + margin.
 - Error provider transient (429, 5xx) di-retry queue dengan batas 3 percobaan dan backoff 10/30/60 detik; error 4xx (kecuali 429) langsung menggagalkan meeting.
 - Test memakai SQLite `:memory:`, `QUEUE_CONNECTION=sync`, dan FFmpeg dapat di-fake. Suite hijau bukan bukti concurrency/worker produksi.
+- Testsuite `tests/Concurrency` memakai MySQL sungguhan + dua proses `queue:work`; dilewati kecuali dijalankan dengan `MOE_CONCURRENCY=1`. Jalankan bila mengubah klaim chunk, finalizer, atau recovery.
 
 ## Aturan perubahan
 

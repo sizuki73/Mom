@@ -124,12 +124,20 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 271 test / 1282 assertions)
+php artisan test                 # suite (baseline 272 test / 1283 assertions + 3 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build
 php artisan route:list --except-vendor
 ```
+
+Testsuite `tests/Concurrency` memverifikasi klaim chunk, finalizer, dan recovery memakai MySQL sungguhan dan dua proses worker nyata. Test itu dilewati pada suite biasa; jalankan bila mengubah kode tersebut:
+
+```sh
+set MOE_CONCURRENCY=1 && vendor\bin\phpunit --testsuite=Concurrency
+```
+
+Butuh database MySQL lokal yang boleh dibuat/di-hapus (`mom_app_concurrency`) dan ekstensi `proc_open`.
 
 Test memakai SQLite `:memory:` dan `QUEUE_CONNECTION=sync`. Hasil suite bukan bukti perilaku worker, concurrency, atau provider nyata.
 

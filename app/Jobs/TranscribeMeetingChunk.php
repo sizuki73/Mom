@@ -216,8 +216,12 @@ class TranscribeMeetingChunk implements ShouldQueue
             ->where('status', TranscriptionChunk::STATUS_SUCCEEDED)
             ->count();
 
+        // Hanya perbarui selama meeting masih diproses. Finalizer dapat sudah
+        // menulis status terminal bila chunk lain selesai lebih lambat, dan
+        // progres tidak boleh menurunkannya kembali ke 'transcribing'.
         Meeting::query()
             ->whereKey($run->meeting_id)
+            ->whereIn('status', ['queued', 'transcribing'])
             ->update([
                 'status' => 'transcribing',
                 'progress_note' => sprintf(

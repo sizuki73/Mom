@@ -138,3 +138,17 @@ Verifikasi manual (server lokal, mock provider di `127.0.0.1:20999` yang selalu 
 | Uji manual sweep | 2 direktori orphan + 1 run `succeeded` dihapus; 1 run `processing` dipertahankan; eksekusi kedua idempoten (0 dihapus) |
 
 Test baru: `PruneChunkArtifactsTest` (11) — orphan, run `succeeded`/`superseded`, run `failed` sebelum/sesudah ambang usia, run `pending`/`processing` yang tidak boleh tersentuh, `--dry-run`, idempotensi, `--limit`, dan file di luar `chunks/` yang tidak terpengaruh.
+
+### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
+
+Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memakai MySQL sungguhan (`mom_app_concurrency`), queue `database`, mock provider OpenAI-compatible yang mencatat jumlah panggilan STT, dan dua proses `queue:work` nyata.
+
+| Skenario | Hasil |
+|---|---|
+| Dispatch ganda (2× per chunk + 2× finalizer) | 3 chunk → tepat 3 panggilan STT, 3 baris chunk, transcript tersusun satu kali, status `draft` |
+| Dua worker, 6 chunk | 6 panggilan STT, tiap chunk `attempts = 1` (klaim atomik) |
+| Worker dibunuh saat request berjalan | Chunk tertinggal `processing` tanpa transcript; `mom:recover-transcriptions` mengembalikannya ke `pending` lalu menjadwalkan ulang → chunk `succeeded`, `attempts = 2`, **panggilan STT = 2** (biaya provider terduplikasi, risiko yang diakui ADR 0004) |
+
+**Bug nyata yang ditemukan dan diperbaiki:** `TranscribeMeetingChunk::updateProgress()` dapat menimpa status terminal meeting. Bila finalizer sudah menulis `draft` sementara satu chunk lain selesai belakangan, progres susulan mengembalikan status ke `transcribing` — meeting menggantung meski transkrip sudah utuh. Perbaikan: pembaruan progres hanya berlaku saat status masih `queued`/`transcribing`. Regression test ada di `ChunkedTranscriptionTest::test_late_chunk_progress_does_not_downgrade_finished_meeting` (diverifikasi gagal tanpa perbaikan).
+
+Catatan operasional: di Windows, `proc_open` dengan perintah string berjalan lewat `cmd.exe`, sehingga `proc_terminate` mematikan cmd.exe dan meninggalkan `php.exe` yatim. Test memakai bentuk array perintah plus `taskkill /T`. Selain itu, job yang di-reserve worker yang mati tetap ada di tabel `jobs` sampai `retry_after` lapse; itu perilaku Laravel yang disengaja dan bukan pekerjaan tertunda.

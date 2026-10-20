@@ -378,6 +378,35 @@ class ChunkedTranscriptionTest extends TestCase
         $this->assertStringContainsString('HTTP 401', (string) $chunk->error_message);
     }
 
+    public function test_late_chunk_progress_does_not_downgrade_finished_meeting(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+        $meeting = $this->meetingWithLargeAudio($user);
+        $run = $this->planRun($meeting, 2);
+
+        // Finalizer sudah selesai menulis transcript dan status terminal.
+        Meeting::whereKey($meeting->id)->update([
+            'status' => 'draft',
+            'transcript' => 'Satu',
+        ]);
+
+        Http::fake(['*/audio/transcriptions' => Http::response(['text' => 'Dua'])]);
+
+        // Chunk yang terlambat selesai lalu menulis progres susulan.
+        (new TranscribeMeetingChunk($run->run_id, 2))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame(
+            'draft',
+            $meeting->status,
+            'Progres chunk yang terlambat tidak boleh menurunkan status terminal meeting.',
+        );
+    }
+
     public function test_chunk_artifacts_are_removed_after_finalization(): void
     {
         Storage::fake('local');
