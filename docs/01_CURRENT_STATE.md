@@ -1,0 +1,68 @@
+# 01 — Kondisi Aktual
+
+Status: AS-IS • Ditinjau 20 Oktober 2026 • Source baseline `master` / `2677651`.
+
+## Ringkasan
+
+Aplikasi Laravel dengan Blade dan JavaScript biasa. Database menyimpan meeting dan konfigurasi AI per pengguna; dua job memproses transkripsi serta generasi MoM. Antrean database digunakan oleh konfigurasi default, sedangkan PHPUnit memakai antrean sinkron.
+
+| Komponen | Bukti repository / lokal |
+|---|---|
+| PHP | Constraint `^8.3`; CLI audit 8.3.30 |
+| Laravel | Constraint `^13.17`; runtime audit 13.34.0 |
+| Database aplikasi | Konfigurasi mendukung MySQL/MariaDB; schema live tidak diperiksa pada audit ini |
+| Database test | SQLite `:memory:` sesuai `phpunit.xml` |
+| Queue | `database` sebagai fallback konfigurasi; job memilih `transcribe` atau `generate` |
+| Audio | FFmpeg/FFprobe; binary lokal audit 9.0.1 |
+| PDF | `dompdf/dompdf` dan `league/commonmark` |
+| API auth | Laravel Sanctum; web menggunakan session |
+| Frontend aktif | `resources/views/`, `public/js/mom.js`, `public/css/mom.css` |
+
+Sumber dependency: [composer.json](../composer.json), [composer.lock](../composer.lock). Versi runtime audit bukan instruksi menaikkan semua environment ke versi tersebut.
+
+## Fitur tersedia
+
+- Login web/API dan aktivasi akun; admin membuat serta mengelola pengguna.
+- CRUD meeting, history, draft, pengisian ulang detail, dan autosave transkrip live.
+- Transkrip manual, Web Speech API, import teks dokumen di browser, dan upload audio.
+- STT langsung untuk file kecil dan segmentasi serial untuk file besar.
+- Generasi MoM lewat chat streaming; UI mengambil progress/hasil parsial lewat polling.
+- Ringkasan cepat sinkron, PDF/Markdown, clipboard, cetak, serta bantuan berbagi WhatsApp/email di browser.
+- Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user.
+- OpenRouter STT: discovery berbasis output modality dan uji transkripsi mini.
+
+Rincian route, batas fitur, serta test pemilik: [Feature Map](08_FEATURE_MAP.md).
+
+## Alur yang harus dibedakan
+
+1. **Transkripsi saja:** upload → `TranscribeMeetingAudio` → transcript tersimpan → status `draft`. Tidak otomatis memulai generasi MoM.
+2. **Generasi:** `GenerateMeetingMinutes` men-transkripsi lebih dahulu hanya jika audio ada dan transcript kosong, lalu chat → PDF → `done`.
+3. **Transkrip live:** Web Speech API menghasilkan teks di browser, lalu disimpan sebagai draft. Jalur ini bukan arsip rekaman audio server.
+4. **Ringkasan cepat:** request sinkron, bukan tahap persisten baru pada pipeline queue.
+
+Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done`, `failed`. Daftar status pada dokumen target belum menjadi kontrak API.
+
+## Batas reliabilitas
+
+- Belum ada manifest chunk persistent, retry per chunk, recovery finalizer, atau lock idempotency pipeline.
+- Segmen sukses masih dikumpulkan di memori hingga seluruh transkripsi selesai; exception biasa memicu cleanup segmen sementara.
+- Audio asli dihapus setelah transcript berhasil disimpan. Playback berbasis timestamp memerlukan perubahan retensi terlebih dahulu.
+- `tries=2` bukan jaminan retry HTTP 429/5xx. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
+- MoM masih memakai seluruh transcript dalam satu alur LLM. Partial Markdown bukan checkpoint generasi yang andal.
+- `dev.bat` belum mengikuti antrean bernama; `retry_after` fallback repository masih 90 detik.
+
+## Hasil verifikasi terbaru
+
+Audit lokal menjalankan `php artisan test`: **160 lulus, 990 assertions**, durasi keluaran 12.263 ms (sekitar 12,3 detik). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
+
+Bukti lengkap dan batasnya ada di [Initial Audit](audits/INITIAL_AUDIT.md). Hasil ini tidak membuktikan ketahanan restart worker, performa audio panjang, kualitas AI, atau kesehatan server live.
+
+## Konfigurasi repository vs runtime
+
+Audit ini tidak membaca `.env`, credential, database pengguna, atau SSH live. Nilai `DB_QUEUE_RETRY_AFTER=7300` adalah rekomendasi operasi untuk timeout job 7200 detik, bukan klaim nilai live yang baru diperiksa. Catatan deploy sesi sebelumnya tetap bukti historis, bukan pemeriksaan environment saat ini.
+
+`README.md` memberikan cara menjalankan worker yang sesuai source. Gap default/script dan koreksi terhadap dokumen induk tercatat di [Gap Analysis](09_GAP_ANALYSIS.md).
+
+## Yang masih TO-BE
+
+Persistent chunk, transcript bertimestamp, diarization lintas chunk, entity decisions/action items/risks, AI run ledger, approval, semantic search, Ask This Meeting, dan cross-meeting memory. Lihat [Target Architecture](10_TARGET_ARCHITECTURE.md) dan [Roadmap](11_IMPLEMENTATION_ROADMAP.md).

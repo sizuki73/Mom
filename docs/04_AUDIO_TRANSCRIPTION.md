@@ -1,0 +1,99 @@
+# 04 — Audio, Transkripsi, dan Operasi Queue
+
+Status: AS-IS dan panduan operasi • Baseline `2677651`, 20 Oktober 2026.
+
+## Masukan dan jalur pemrosesan
+
+[StoreMeetingRequest](../app/Http/Requests/StoreMeetingRequest.php) menerima `mp3`, `wav`, `m4a`, `webm`, `ogg`, `flac`. Batas validasi `max:4194304` KiB setara **4 GiB**; pesan UI menyebut 4 GB. Batas PHP, web server/proxy, ruang disk, dan kemampuan provider tetap dapat lebih kecil.
+
+- `POST /mom/transcribe` atau `/mom/{meeting}/transcribe` menyimpan audio dan dispatch [TranscribeMeetingAudio](../app/Jobs/TranscribeMeetingAudio.php).
+- [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) melakukan STT sendiri jika audio ada dan transcript kosong. Generasi dengan transcript yang sudah ada melewati STT.
+- API v1 menyediakan aksi setara pada meeting yang sudah dibuat; lihat [Feature Map](08_FEATURE_MAP.md).
+
+Transkripsi browser menggunakan Web Speech API adalah jalur berbeda; ia tidak mengunggah arsip audio melalui pipeline ini.
+
+## Inline vs segmentasi
+
+Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmenter](../app/Services/AudioSegmenter.php).
+
+| Parameter | Nilai source |
+|---|---|
+| Ambang inline | `24 * 1024 * 1024` = **25.165.824 byte** |
+| Syarat segmentasi | Ukuran file lebih besar dari ambang inline |
+| Panjang segment | 600 detik |
+| Format hasil | MP3, 64 kbps, mono, 16 kHz |
+| Penamaan | `seg_%03d.mp3`, mulai 1; file diurutkan menurut nama |
+| Panggilan STT | Serial dalam satu job, bukan job per segment |
+| Merge | Gabung dengan newline, normalisasi 3+ newline menjadi 2 |
+
+File yang kecil secara byte bisa panjang secara durasi dan tetap dikirim inline. Tidak ada overlap, deduplikasi batas, timestamp absolut, atau checkpoint transcript per segment.
+
+**Catatan satuan:** 24 MiB tidak otomatis lebih kecil dari limit provider yang mendefinisikan “25 MB” sebagai 25.000.000 byte. Konfirmasi limit byte dan overhead multipart sebelum menjamin semua file inline aman. Angka limit dan model provider tidak dijamin tetap oleh source aplikasi.
+
+FFmpeg dijalankan dengan `proc_open`; stdout/stderr dialihkan ke file untuk menghindari pipe penuh. FFprobe dipakai untuk menghitung progress encoding. Bila durasi tidak terbaca, progress encoding granular dapat tidak tersedia; itu berbeda dari kegagalan STT.
+
+## Penyimpanan dan lifecycle
+
+Dengan `FILESYSTEM_DISK=local`:
+
+| Artefak | Lokasi relatif disk local | Lifecycle aktual |
+|---|---|---|
+| Upload asli | `uploads/meetings/` | Disimpan saat upload; dihapus setelah transcript sukses disimpan |
+| Segment sementara | `tmp/segment-{unique}/` | Dibuat untuk file besar; dihapus pada blok `finally` |
+| Transcript | `meetings.transcript` | Persist setelah keseluruhan panggilan transkripsi sukses |
+| PDF | `pdfs/mom-{id}.pdf` | Dibuat saat generasi; dihapus saat meeting dihapus melalui controller |
+
+Root local adalah `storage/app/private`. Pada exception biasa, cleanup segment tetap berjalan; hard kill/power loss dapat meninggalkan temporary files. Penghapusan audio asli setelah STT berarti kegagalan LLM berikutnya dapat menyisakan transcript tanpa audio asli.
+
+Upload pengganti menghapus path audio lama. Penghapusan user memakai cascade database; belum ada cleanup file yang setara dengan `MomController::destroy()`. Retensi terjadwal dan orphan sweep belum diterapkan.
+
+## Queue dan timeout
+
+| Lapisan | Nilai source / perilaku |
+|---|---|
+| Job transkripsi | Queue `transcribe`, timeout 7200 detik, tries 2, backoff 10 detik |
+| Job generasi | Queue `generate`, timeout 7200 detik, tries 2, backoff 10 detik |
+| Client STT multipart biasa | 120 detik per request |
+| Client STT Gemini | 1800 detik per request |
+| Uji provider/settings | 10 detik per request |
+| Database queue retry_after | `DB_QUEUE_RETRY_AFTER`, fallback source **90 detik** |
+| UI polling | Batas umum 10 menit; audio 60 menit; berhenti polling bukan pembatalan job |
+
+Laravel `Worker::timeoutForJob()` mendahulukan timeout pada job, lalu memakai opsi worker sebagai fallback. Jadi `--timeout=1800` tidak otomatis membatasi job ber-timeout 7200 menjadi 1800. Enforcement timeout berbasis signal bergantung PCNTL; native Windows tidak boleh dianggap setara worker Linux.
+
+`retry_after` adalah lease/reservation queue, bukan timeout HTTP atau jeda retry. Ia harus lebih besar dari waktu eksekusi maksimum efektif dengan margin agar job yang masih berjalan tidak diambil worker lain. Untuk timeout job 7200, gunakan **7300 detik sebagai baseline konfigurasi**, lalu validasi external process limits dan kapasitas deployment.
+
+Jalankan dua proses terpisah:
+
+```sh
+php artisan queue:work database --queue=transcribe --tries=2 --timeout=7200
+php artisan queue:work database --queue=generate --tries=2 --timeout=7200
+```
+
+`dev.bat` saat baseline hanya menjalankan worker tanpa `--queue`; gunakan perintah eksplisit di atas sampai script diperbaiki. Jika terdapat job lain di antrean `default`, sediakan worker terpisah atau konfigurasi konsumsi yang sesuai. Environment web dan worker harus memakai database/config yang sama.
+
+## Apa yang di-retry?
+
+[HandlesMeetingFailures](../app/Jobs/Concerns/HandlesMeetingFailures.php) membedakan:
+
+| Kegagalan | Hasil saat ini |
+|---|---|
+| ConnectionException/Guzzle ConnectException, termasuk wrapper yang dikenali | Dilempar kembali; queue dapat mencoba ulang sesuai tries/backoff |
+| Error HTTP provider non-koneksi, termasuk 429/5xx | Meeting ditandai `failed`; error ditangani sehingga tidak otomatis retry queue |
+| RuntimeException | Meeting ditandai `failed` |
+| Exception tak tertangani / upaya habis | Callback `failed()` memperbarui meeting |
+
+Retry koneksi mengulangi alur job, bukan hanya segmen gagal. Belum ada jaminan idempotency atau resume setelah beberapa segmen sukses. Error meeting yang ditangani dapat tidak menghasilkan baris `failed_jobs`.
+
+## Troubleshooting
+
+1. **Lama menunggu antrean:** cek queue job (`transcribe`/`generate`), worker aktif, config cache, dan koneksi database yang sama. Worker default saja bisa melewatkan job bernama.
+2. **Proses tampak terulang:** periksa reservation `retry_after`, timeout job efektif, duplicate dispatch, dan supervisor/process manager. Jangan memulai banyak worker tanpa memeriksa lease.
+3. **Audio besar gagal sebelum job:** cek upload PHP/web server, MIME, ruang disk, dan writable private storage.
+4. **Segmentasi gagal:** pastikan FFmpeg/FFprobe tersedia di PATH milik worker, `proc_open` diperbolehkan, serta codec tersedia.
+5. **HTTP 401/429/5xx:** periksa slot/provider/model dan kategori error; jangan menganggap tries job sudah menangani rate limit.
+6. **UI berhenti tetapi job masih aktif:** cek status persisted dan worker; tidak ada route cancel saat ini. Mengulangi klik dapat menambah pekerjaan.
+
+Tes terkait: [AudioSegmenterTest](../tests/Unit/AudioSegmenterTest.php), [AudioTranscriberTest](../tests/Unit/AudioTranscriberTest.php), [JobQueueRoutingTest](../tests/Unit/JobQueueRoutingTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php).
+
+Rancangan pengganti yang resumable: [Target Architecture](10_TARGET_ARCHITECTURE.md). Perubahan konfigurasi/script yang masih diperlukan: [Gap Analysis](09_GAP_ANALYSIS.md).

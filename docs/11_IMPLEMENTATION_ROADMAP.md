@@ -1,0 +1,117 @@
+# 11 — Roadmap Implementasi
+
+Status: backlog terurut, belum otorisasi implementasi fitur • Disusun 20 Oktober 2026.
+
+Roadmap menerjemahkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dan [gap terverifikasi](09_GAP_ANALYSIS.md) menjadi delivery kecil. Tidak ada estimasi tanggal/biaya atau pilihan vendor yang dikunci. Setiap fase memerlukan rencana task tersendiri dan persetujuan perubahan yang berdampak pada produk/data.
+
+## Urutan dependency
+
+```text
+0. Baseline/operasi
+        -> 1. Resumable audio
+        -> 2. Transcript structure
+        -> 3. Scalable MoM generation
+        -> 4. Intelligence entities/review
+        -> 5. Cross-meeting memory/integrasi
+```
+
+Eksperimen kualitas fase 3 boleh memakai transcript yang ada, tetapi produksi traceability tetap memerlukan identitas sumber yang stabil. Fase 2 playback memerlukan keputusan retensi audio dari fase 1.
+
+## Fase 0 — Engineering baseline
+
+**Status:** dokumentasi dan baseline test lokal tersedia; kesiapan operasional/CI belum ditutup seluruhnya.
+
+Deliverable kecil:
+
+- [x] Inventarisasi source baseline, route, model, job, service, migration, dan test.
+- [x] Jalankan suite lokal dan catat bukti di [Initial Audit](audits/INITIAL_AUDIT.md).
+- [x] Pisahkan dokumentasi kondisi aktual, target, dan gap.
+- [ ] Selaraskan `dev.bat`, konfigurasi contoh, worker named queue, timeout efektif, dan retry_after.
+- [ ] Verifikasi environment produksi/worker: versi PHP, extension PCNTL, PATH binary, config cache, supervisor/cron dan restart grace period.
+- [ ] Tentukan CI yang menjalankan dependency checks, PHPUnit, sintaks JS, serta test database/worker yang diperlukan.
+- [ ] Tetapkan packaging audit tanpa secret/runtime data dan prosedur backup/restore teruji.
+- [ ] Triage keamanan egress/proxy/API throttle dan konsistensi helper provider.
+
+**Acceptance:** setup developer dapat diulang; job kedua queue dikonsumsi; tidak ada lease expiry saat job masih valid; bukti test tidak bergantung cache lama; artefak distribusi telah diperiksa.
+
+**Verification:** suite existing, pemeriksaan config aman tanpa membocorkan secret, smoke job pada kedua queue, dan uji deployment/restart pada staging. Native Windows bukan bukti timeout PCNTL production.
+
+**Rollback:** kembalikan konfigurasi/script yang berubah dengan backup; jangan reset database atau queue pengguna untuk menguji setup. Perubahan dokumentasi tidak memerlukan migration.
+
+## Fase 1 — Resumable audio processing (prioritas utama)
+
+**Prerequisite:** fase 0 dan ADR storage/retensi/state/claim identity. Jangan mulai migration final sebelum keputusan ini cukup jelas.
+
+Urutan delivery:
+
+1. Desain run/chunk identity, status, lease, error category, retry budget, dan compatibility projection.
+2. Migration additive manifest minimal, constraint/index, serta repository/layanan persist hasil.
+3. Segment planner menulis manifest dan file yang dapat dipakai kembali.
+4. Job per chunk dengan atomic claim, cek run aktif, dan penyimpanan hasil independen.
+5. Finalizer idempoten, ordered merge, validasi completeness, dan update transcript legacy.
+6. Recovery untuk stale claim/run dan retry hanya unit gagal yang eligible.
+7. Retention cleanup berdasarkan status/run yang masih membutuhkan data.
+8. Jalur UI/API resume/progress yang kompatibel, setelah kontrak diputuskan.
+
+**Acceptance:** chunk sukses tidak diulang pada retry normal; gagal satu chunk mempertahankan hasil lain; worker restart dapat direkonsiliasi; duplicate dispatch tidak menimpa run baru atau menggandakan finalisasi; audio kecil dan transcript manual tetap bekerja.
+
+**Verification:** timeout, 429/transient vs permanent, crash setelah provider response, crash sebelum/selepas persist, duplicate job, duplicate finalizer, upload audio baru saat job lama berjalan, storage gagal, dan DB sementara gagal. Uji dua worker pada engine deployment.
+
+**Rollback:** gunakan rollout terkontrol yang dirancang dalam task. Hentikan dispatch jalur baru dan drain/reconcile pekerjaan aktif sebelum kembali ke jalur lama; pertahankan manifest/hasil untuk recovery. Jangan drop tabel baru berisi hasil pengguna demi rollback kode.
+
+## Fase 2 — Transcript structure dan audio navigation
+
+**Prerequisite:** identitas run/chunk stabil, retensi playback disetujui, serta kemampuan timestamp provider dievaluasi.
+
+Deliverable: schema segmen minimal; parser timestamp/speaker opsional; offset ke waktu global; full transcript projection; UI navigasi bila audio masih ada; pencarian transcript; strategi konsistensi speaker lintas chunk jika diarization dipilih.
+
+**Acceptance:** transcript lama tetap terbaca; waktu memenuhi `0 <= start <= end <= duration`; timestamp tidak tersedia tetap nullable; playback dan sumber mengikuti authorization; speaker tidak digabung hanya karena nomor sama.
+
+**Verification:** provider teks-only, timestamp tidak urut/out-of-range, overlap, audio expired/dihapus, akses owner lain, dan transcript manual tanpa audio.
+
+**Rollback:** tampilan kembali ke teks penuh; metadata segmen tetap disimpan. Jangan memaksa migrasi balik yang menghapus atribusi.
+
+## Fase 3 — Scalable MoM generation
+
+**Prerequisite:** baseline ukuran transcript/token/latency serta identitas sumber; schema extraction/versioning disepakati.
+
+Deliverable: unit analisis dengan batas input; extraction schema; validasi output; checkpoint tahap; konsolidasi dengan sumber; renderer ke format bisnis PromptBuilder; kebijakan retry/fallback; perbaikan resume partial yang benar-benar mempertahankan hasil.
+
+**Acceptance:** transcript panjang tidak harus masuk satu request mentah; unit gagal dapat diulang terpisah; item penting punya sumber bila tersedia; format Markdown/PDF lama tetap dapat dikonsumsi; rerun tidak menghapus hasil sah tanpa aturan versi.
+
+**Verification:** context limit, output JSON invalid/truncated, konflik/duplikasi antar unit, sumber palsu, prefix continuation, hallucination pada corpus berizin, serta benchmark biaya/latency. Ambang kualitas harus disepakati setelah pengukuran, bukan dikarang dalam roadmap.
+
+**Rollback:** kembalikan route dispatch ke generator lama untuk input yang sesuai batas; simpan run/extraction baru. Evaluasi input panjang yang tidak aman untuk fallback alih-alih memaksakan request besar.
+
+## Fase 4 — Intelligence entities dan review
+
+**Prerequisite:** extraction tervalidasi, sumber stabil, serta keputusan produk tentang review/approval dan ownership.
+
+Deliverable: action items terlebih dahulu, lalu keputusan/risiko/topik/isu sesuai prioritas; UI koreksi dan status review; version/audit perubahan; template output; pencarian per meeting. Ask This Meeting hanya setelah retrieval dan authorization siap.
+
+**Acceptance:** data dapat diverifikasi/dikoreksi; AI output tidak otomatis menjadi keputusan resmi; PIC/deadline tidak diketahui ditangani eksplisit; edit manusia bertahan terhadap rerun; user hanya memperoleh data yang berhak diaksesnya.
+
+**Verification:** role/owner, perubahan transcript/sumber, duplicate extraction, review state, edit vs rerun, perubahan deadline, dan citation yang tidak lagi tersedia.
+
+**Rollback:** nonaktifkan entry point entity/review baru sambil mempertahankan data dan dokumen lama; jangan menghapus rekam review.
+
+## Fase 5 — Cross-meeting memory dan integrasi
+
+**Prerequisite:** otorisasi retrieval, versi sumber, kualitas per-meeting, serta kebijakan retensi/penghapusan konsisten.
+
+Deliverable potensial: pencarian lintas meeting, tindak lanjut belum selesai, relasi keputusan, persiapan rapat, dashboard, kemudian integrasi kalender/project/chat/conferencing sesuai kebutuhan. Pilihan SQL/full-text/vector/hybrid melalui evaluasi dan ADR.
+
+**Acceptance:** retrieval tidak membocorkan meeting di luar izin; citation jelas; perubahan/hapus data tercermin pada index; integrasi memiliki retry/idempotency, audit aman, dan pencabutan akses.
+
+**Verification:** izin berubah setelah indexing, user deletion, revoked credential, pagination/filter tenant bila ditambahkan, duplicate webhook, provider outage, dan replay event.
+
+**Rollback:** matikan konektor/index query baru, hentikan dispatch terkait, pertahankan data asli; rekonsiliasi event yang tertunda sebelum mengaktifkan kembali.
+
+## Definition of Done setiap task
+
+- Scope/acceptance terpenuhi dan kompatibilitas caller ditinjau.
+- Test relevan dijalankan dengan hasil aktual; kegagalan/skipped/yang belum diuji disebutkan.
+- Perubahan database additive/deployment-safe dan rollback terdokumentasi bila relevan.
+- Authorization, idempotency, retensi, serta sanitasi error/log sesuai dampak task.
+- Diff dan dokumentasi pemilik topik diperbarui.
+- Laporan menyebut file, bukti, risiko, dan sisa pekerjaan; commit/push/deploy hanya atas instruksi yang berlaku.

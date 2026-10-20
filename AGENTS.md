@@ -1,47 +1,86 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# MoM — Panduan Agen
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Aplikasi Laravel untuk mengubah rekaman/rapat menjadi notulen (MoM) Markdown/PDF, dengan transcript dari audio atau Web Speech API, riwayat rapat, pengaturan provider AI per pengguna, dan API v1.
 
-## Prerequisites
+Dokumen ini adalah aturan kerja untuk agen di repository ini. Bukti dan detail ada di `docs/`; jangan menyalin ulang seluruh isi dokumen ke sini.
 
-Verify that PHP and Composer are available:
+## Urutan membaca
 
-```sh
-php -v
-composer -V
-```
+1. `docs/00_PROJECT_CONTEXT.md` — tujuan produk dan istilah.
+2. `docs/01_CURRENT_STATE.md` — fitur dan batasan yang benar-benar ada.
+3. `docs/02_ARCHITECTURE.md` — alur request/job dan komponen.
+4. Dokumen topik sesuai task: `03_DATABASE.md`, `04_AUDIO_TRANSCRIPTION.md`, `05_AI_ARCHITECTURE.md`, `06_MOM_INTELLIGENCE.md`, `07_SECURITY.md`.
+5. `docs/08_FEATURE_MAP.md` — fitur → route → komponen → test.
+6. `docs/09_GAP_ANALYSIS.md`, `docs/10_TARGET_ARCHITECTURE.md`, `docs/11_IMPLEMENTATION_ROADMAP.md` — **usulan**, bukan perilaku saat ini.
+7. `docs/audits/INITIAL_AUDIT.md` — baseline test dan hal yang belum diverifikasi.
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
+Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen target/roadmap tidak memberi izin implementasi. Jangan mengubah kode berdasarkan asumsi dari dokumen usulan tanpa task yang disetujui.
 
-macOS:
+## Stack dan titik masuk
 
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
+- PHP `^8.3`, Laravel `^13.17`; dependency di `composer.json`. Jangan menambah library tanpa memeriksa pemakaian yang ada.
+- Frontend: Blade + CSS/JS statis di `public/css/mom.css` dan `public/js/mom.js` (vendor browser di `public/js/vendor/`). **Tidak perlu build npm** untuk menjalankan aplikasi.
+- Web: `routes/web.php`. API: `routes/api.php` (prefix `/api/v1`, Sanctum).
+- Controller utama: `app/Http/Controllers/MomController.php`, `SettingsController.php`; adapter API di `app/Http/Controllers/Api/V1/`.
+- Domain: `app/Models/Meeting.php` (owner/admin via `isVisibleTo()`), `app/Models/AiSetting.php` (key terenkripsi).
+- Pipeline: `app/Jobs/TranscribeMeetingAudio.php`, `app/Jobs/GenerateMeetingMinutes.php`, `app/Jobs/Concerns/HandlesMeetingFailures.php`.
+- Layanan: `app/Services/{AudioTranscriber,AudioSegmenter,NineRouterClient,ProviderCatalog,PromptBuilder,MomPdfGenerator}.php`.
+- Schema: `database/migrations/`. Storage privat: `storage/app/private` (disk `local`, `FILESYSTEM_DISK=local`).
 
-Windows PowerShell:
+## Perintah
 
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
+Jalankan dari root repository.
 
 ```sh
-composer require laravel/boost --dev
-php artisan boost:install
+php artisan test                 # suite; baseline 160 test / 990 assertions
+composer test                    # config:clear + artisan test
+vendor/bin/pint --dirty          # format PHP sebelum commit
+node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
+php artisan route:list --except-vendor
+php artisan serve                # server lokal
+php artisan migrate --seed       # database lokal; seeder admin khusus development
 ```
 
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+Worker queue harus dijalankan terpisah untuk kedua nama queue:
+
+```sh
+php artisan queue:work database --queue=transcribe --tries=2 --timeout=7200
+php artisan queue:work database --queue=generate --tries=2 --timeout=7200
+```
+
+Catatan operasi penting:
+
+- `dev.bat` saat ini menjalankan worker **tanpa** `--queue`, sehingga job bernama dapat tertinggal. Gunakan perintah eksplisit di atas sampai script diperbaiki.
+- Timeout pada job (7200) didahulukan Laravel atas opsi `--timeout` worker. `retry_after` adalah lease queue; jangan turunkan di bawah waktu eksekusi efektif + margin.
+- HTTP error provider (429/5xx) ditangani sebagai kegagalan meeting dan **tidak** otomatis di-retry hanya karena `--tries=2`.
+- Test memakai SQLite `:memory:`, `QUEUE_CONNECTION=sync`, dan FFmpeg dapat di-fake. Suite hijau bukan bukti concurrency/worker produksi.
+
+## Aturan perubahan
+
+- **CSS**: `public/css/mom.css` dibekukan. Untuk penyesuaian UI, gunakan inline style atau kelas yang sudah ada; jangan menambah dependency/build frontend.
+- **Bahasa UI**: teks yang dilihat pengguna dalam Bahasa Indonesia; kode/komentar mengikuti gaya sekitar.
+- **Database**: migration additive dan deploy-safe. Jangan mengedit migration yang sudah dijalankan. Pertahankan kompatibilitas kolom lama (`meetings.transcript`, `meetings.markdown`, status enum) sampai ada rencana migrasi teruji.
+- **Kompatibilitas**: perubahan perilaku harus mempertahankan caller web/API yang ada atau memperbarui keduanya beserta test.
+- **Keamanan**: jangan pernah membaca, menyalin, atau meng-commit `.env`, `docs/credential.md`, key provider, token, atau dump database. Key AI disimpan terenkripsi dan dimasker; jangan menambah logging isi transcript/secret.
+- **Akses data**: periksa ownership/admin sebelum operasi meeting. Jangan menambah endpoint yang melewati `Meeting::isVisibleTo()`.
+- **Test**: setiap bugfix/fitur menyertakan test yang relevan. Sebutkan test yang tidak dijalankan; jangan mengklaim E2E/queue/keamanan tanpa bukti.
+- **Dokumentasi**: perbarui dokumen pemilik topik bila fakta source berubah. Jangan mencampur AS-IS dengan usulan target.
+
+## Git dan deployment
+
+- Commit hanya bila diminta. Format: `feat:`/`fix:`/`docs:`/`test:`/`refactor:` + deskripsi Bahasa Indonesia, mengikuti riwayat repo.
+- Sebelum commit: tinjau `git status`, `git diff`, jalankan test relevan dan `vendor/bin/pint --dirty`.
+- Jangan force-push, jangan commit credential, jangan deploy/push ke server tanpa persetujuan eksplisit pengguna.
+- Prosedur deploy live dan kredensial ada di `docs/credential.md` (gitignored). Jangan menyalin isinya ke dokumen lain atau output.
+
+## Referensi cepat
+
+| Kebutuhan | Lokasi |
+|---|---|
+| Route web/API | `routes/web.php`, `routes/api.php` |
+| Alur audio & retry | `docs/04_AUDIO_TRANSCRIPTION.md` |
+| Provider/model/STT | `docs/05_AI_ARCHITECTURE.md`, `app/Services/ProviderCatalog.php` |
+| Schema & aturan evolusi | `docs/03_DATABASE.md` |
+| Keamanan & retensi | `docs/07_SECURITY.md` |
+| Fitur dan test | `docs/08_FEATURE_MAP.md` |
+| Keputusan arsitektur | `docs/adr/README.md` |

@@ -1,0 +1,77 @@
+# Initial Audit — Baseline Repository MoM
+
+Tanggal dokumentasi/verifikasi: **20 Oktober 2026**.
+
+## Identitas dan scope
+
+| Aspek | Baseline |
+|---|---|
+| Workspace | Repository MoM, Windows / PowerShell |
+| Branch / commit aplikasi | `master` / `2677651` — dukungan ping STT OpenRouter |
+| Kondisi awal Git | `MOM_DOKUMEN_PENGEMBANGAN.md` untracked, diperlakukan sebagai dokumen masukan pengguna |
+| Dasar arah produk | [MOM_DOKUMEN_PENGEMBANGAN.md](../../MOM_DOKUMEN_PENGEMBANGAN.md) |
+| Scope review | Source, migration/model, route, konfigurasi non-secret, test, frontend, dokumentasi |
+| Scope perubahan sesi | Dokumentasi; tidak mengubah aplikasi, dependency, schema, atau server live |
+
+Audit ini membedakan hasil baru dari catatan audit ZIP dalam dokumen induk. Pernyataan bahwa PHPUnit tidak dapat dijalankan pada environment audit ZIP tidak berlaku otomatis pada workspace lokal ini.
+
+## Metode
+
+1. Baca dokumen induk lengkap dan cocokkan dengan caller/source, bukan hanya docblock.
+2. Inventarisasi route/model/job/service/migration/test, serta default konfigurasi tanpa membaca `.env` atau credential.
+3. Periksa source framework `Illuminate\Queue\Worker::timeoutForJob()` dan dukungan signal untuk menguji klaim timeout worker vs job.
+4. Jalankan baseline test dan pemeriksaan environment di bawah.
+5. Pisahkan temuan terverifikasi, risiko dari source, informasi historis, dan TO-BE.
+
+## Perintah yang benar-benar dijalankan
+
+| Perintah | Hasil pada sesi ini |
+|---|---|
+| `git status --short` | Dokumen induk untracked pada awal; source aplikasi bersih |
+| `git log -1 --format="%h %s"` | `2677651 feat: periksa ulang slot stt openrouter dengan ping transkripsi mini` |
+| `php -v` | PHP 8.3.30 CLI Windows |
+| `composer -V` | Composer 2.10.2 |
+| `composer check-platform-reqs` | Semua requirement yang dilaporkan sukses |
+| `php artisan --version` | Laravel Framework 13.34.0 |
+| `php -m` | DOM, mbstring, XML/XMLWriter, PDO SQLite/MySQL, dan extension terkait tersedia; PCNTL tidak tercantum |
+| `ffmpeg -version` | 9.0.1, exit 0 |
+| `ffprobe -version` | 9.0.1, berhasil menampilkan versi |
+| `php artisan route:list --except-vendor` | 46 route aplikasi |
+| `php artisan test` | **160 tests passed, 990 assertions**, durasi 12.263 ms |
+| `node --check public/js/mom.js` | Selesai tanpa error sintaks |
+
+Ringkasan keluaran test:
+
+```json
+{"tool":"phpunit","result":"passed","tests":160,"passed":160,"assertions":990,"duration_ms":12263}
+```
+
+Tes memakai [phpunit.xml](../../phpunit.xml): SQLite `:memory:`, queue `sync`, mail/cache/session test. Hasil platform Composer dapat mencakup pemenuhan extension melalui polyfill; daftar extension native diperiksa terpisah dengan `php -m`.
+
+## Temuan utama
+
+1. Dua job sudah memakai queue `transcribe` dan `generate`, tetapi `dev.bat` belum memilih antrean tersebut.
+2. Job mempunyai timeout 7200; fallback `retry_after` repository 90. Environment live tidak diperiksa, sehingga nilai runtime belum dibuktikan pada audit ini.
+3. Framework mendahulukan timeout job atas opsi worker. Penjelasan ASIS-05 pada induk perlu koreksi; native Windows tidak mempunyai dukungan PCNTL seperti worker Linux.
+4. Pipeline audio belum persistent per chunk; serial STT, cleanup temporary pada `finally`, dan penghapusan original setelah transcript tersimpan membatasi recovery/playback.
+5. HTTP error provider tidak otomatis mendapat retry hanya karena job mempunyai tries 2.
+6. OpenRouter STT sudah diimplementasikan pada katalog/settings dan jalur multipart. Jumlah model/tarif/kemampuan API live tidak diverifikasi ulang di sini.
+7. Frontend live speech menghasilkan teks melalui Web Speech API. Import dokumen/browser share bukan API ingestion/integrasi otomatis server.
+8. Intelligence masih Markdown hasil prompt; entity, citation, review, dan cross-meeting memory belum ada.
+9. Kekurangan dokumentasi awal: README tidak ada dan AGENTS/CLAUDE masih bootstrap generik. AGENTS/README diperbarui pada scope ini; CLAUDE masih perlu sinkronisasi terpisah.
+
+Detail bukti, prioritas, dan ID temuan: [Gap Analysis](../09_GAP_ANALYSIS.md). Inventory fitur/test: [Feature Map](../08_FEATURE_MAP.md).
+
+## Yang tidak dibuktikan oleh audit ini
+
+- Tidak ada inspeksi `.env`, `docs/credential.md`, data meeting pengguna, atau SSH/config live.
+- Tidak menjalankan `migrate`, reset database, paket Boost, atau instalasi dependency.
+- Tidak menjalankan E2E browser baru, panggilan AI berbayar, load test audio panjang, atau simulasi restart worker produksi.
+- Tidak melakukan schema comparison terhadap MySQL/MariaDB live; migration dan SQLite test tidak membuktikan seluruh perilaku engine produksi.
+- Ketersediaan binary tidak sama dengan benchmark semua codec/audio. Catatan 80 file `php -l`/FFmpeg smoke dari audit ZIP adalah hasil historis, bukan hasil baru sesi ini.
+- Tidak memeriksa isi ZIP audit lama atau memastikan seluruh secret telah dirotasi.
+- Tidak menyatakan sistem bebas vulnerability atau memenuhi seluruh acceptance fase 0.
+
+## Cara memperbarui bukti
+
+Saat baseline aplikasi berubah, catat commit, environment, command, hasil, dan test yang tidak dijalankan. Simpan audit lanjutan bertanggal atau revisi dengan riwayat jelas; jangan mengganti angka hasil lama dengan perkiraan. Perubahan dokumentasi saja tidak membutuhkan pengulangan test runtime kecuali ditemukan klaim/perintah yang perlu dibuktikan lagi.
