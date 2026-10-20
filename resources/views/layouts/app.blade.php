@@ -120,8 +120,11 @@
     </div>
 
     <div class="settings-section">
+      <label class="settings-label" for="chatModelSearch">Cari Model Chat</label>
+      <input type="search" id="chatModelSearch" placeholder="ketik nama model, mis. deepseek" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
+      <p class="hint" id="chatModelSearchHint" style="display:none; margin:0 0 6px;"></p>
       <label class="settings-label" for="chatModelSetting">Model Chat</label>
-      <select id="chatModelSetting" class="rec-select settings-select"></select>
+      <select id="chatModelSetting" class="rec-select settings-select" data-search-input="chatModelSearch" data-search-hint="chatModelSearchHint"></select>
       <input type="text" id="chatModelManual" placeholder="ID model chat, mis. gpt-4o-mini" autocomplete="off" style="display:none;">
     </div>
 
@@ -149,8 +152,11 @@
     </div>
 
     <div class="settings-section">
+      <label class="settings-label" for="sttModelSearch">Cari Model Speech-to-Text</label>
+      <input type="search" id="sttModelSearch" placeholder="ketik nama model, mis. whisper" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
+      <p class="hint" id="sttModelSearchHint" style="display:none; margin:0 0 6px;"></p>
       <label class="settings-label" for="sttModelSetting">Model Speech-to-Text</label>
-      <select id="sttModelSetting" class="rec-select settings-select"></select>
+      <select id="sttModelSetting" class="rec-select settings-select" data-search-input="sttModelSearch" data-search-hint="sttModelSearchHint"></select>
       <input type="text" id="sttModelManual" placeholder="ID model STT, mis. whisper-1" autocomplete="off" style="display:none;">
       <p class="hint" id="sttUnsupportedWarn" style="display:none;color:#b45309;">Provider ini tidak mendukung transkripsi.</p>
     </div>

@@ -125,8 +125,12 @@ class MeetingPipelineTest extends TestCase
         $this->assertSame('Halo dunia', $meeting->transcript);
         $this->assertSame('Transkripsi selesai (10 karakter)', $meeting->progress_note);
         $this->assertNull($meeting->progress_percent);
-        $this->assertNull($meeting->audio_path, 'File asli harus dihapus setelah transkrip sukses.');
-        Storage::disk('local')->assertMissing($storedPath);
+        $this->assertSame(
+            $storedPath,
+            $meeting->audio_path,
+            'Audio asli dipertahankan untuk playback (ADR 0008).',
+        );
+        Storage::disk('local')->assertExists($storedPath);
 
         $oldAudioPath = $meeting->audio_path;
 
@@ -138,9 +142,14 @@ class MeetingPipelineTest extends TestCase
 
         $meeting->refresh();
 
-        $this->assertNull($oldAudioPath);
+        $this->assertNotSame(
+            $oldAudioPath,
+            $meeting->audio_path,
+            'Upload audio baru harus mengganti berkas audio sebelumnya.',
+        );
         $this->assertNotNull($meeting->audio_path);
         Storage::disk('local')->assertExists($meeting->audio_path);
+        Storage::disk('local')->assertMissing($oldAudioPath);
         Queue::assertPushed(TranscribeMeetingAudio::class, 2);
     }
 
@@ -204,7 +213,7 @@ class MeetingPipelineTest extends TestCase
             'status' => 'queued',
         ]);
 
-        $this->mock(AudioTranscriber::class)->shouldReceive('transcribe')->once()->andThrow(
+        $this->mock(AudioTranscriber::class)->shouldReceive('transcribeWithSegments')->once()->andThrow(
             new RuntimeException('ffmpeg tidak ditemukan di server — pasang ffmpeg agar audio besar dapat diproses.'),
         );
 
@@ -272,8 +281,12 @@ class MeetingPipelineTest extends TestCase
         $this->assertStringContainsString('# MINUTES OF MEETING', (string) $meeting->markdown);
         $this->assertSame('Selesai', $meeting->progress_note);
         $this->assertNull($meeting->error_message);
-        $this->assertNull($meeting->audio_path, 'File asli harus dihapus setelah transkrip (generate).');
-        Storage::disk('local')->assertMissing('uploads/meetings/audio-pipeline.mp3');
+        $this->assertSame(
+            'uploads/meetings/audio-pipeline.mp3',
+            $meeting->audio_path,
+            'Audio asli dipertahankan untuk playback (ADR 0008).',
+        );
+        Storage::disk('local')->assertExists('uploads/meetings/audio-pipeline.mp3');
         $this->assertSame("pdfs/mom-{$meeting->id}.pdf", $meeting->pdf_path);
         Storage::disk('local')->assertExists("pdfs/mom-{$meeting->id}.pdf");
 
@@ -315,8 +328,12 @@ class MeetingPipelineTest extends TestCase
             'status' => 'queued',
         ]);
 
-        $this->mock(AudioTranscriber::class)->shouldReceive('transcribe')
-            ->once()->andReturn('Transkrip hasil audio besar.');
+        $this->mock(AudioTranscriber::class)->shouldReceive('transcribeWithSegments')
+            ->once()->andReturn([
+                'text' => 'Transkrip hasil audio besar.',
+                'duration_ms' => null,
+                'segments' => [],
+            ]);
 
         $sse = 'data: {"choices":[{"delta":{"content":"# MINUTES OF MEETING\n\nIsi."}}]}'."\n\n"
             .'data: [DONE]'."\n\n";
@@ -329,8 +346,12 @@ class MeetingPipelineTest extends TestCase
 
         $this->assertSame('done', $meeting->status);
         $this->assertSame('Transkrip hasil audio besar.', $meeting->transcript);
-        $this->assertNull($meeting->audio_path);
-        Storage::disk('local')->assertMissing('uploads/meetings/besar.mp3');
+        $this->assertSame(
+            'uploads/meetings/besar.mp3',
+            $meeting->audio_path,
+            'Audio asli dipertahankan untuk playback (ADR 0008).',
+        );
+        Storage::disk('local')->assertExists('uploads/meetings/besar.mp3');
         Http::assertSentCount(1);
     }
 

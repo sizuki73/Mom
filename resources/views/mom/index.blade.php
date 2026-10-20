@@ -175,6 +175,10 @@
         <p>Dokumen Minutes of Meeting akan tersusun di sini setelah Anda mengisi data rapat dan menekan "Buat MoM".</p>
       </div>
     </div>
+    <div id="audioPlayerBox" style="display:none; padding:0 20px 16px;">
+      <audio id="audioPlayer" controls preload="metadata" style="width:100%;"></audio>
+      <p class="hint" id="audioHint" style="display:none; margin-top:6px;"></p>
+    </div>
   </div>
 
 </div>

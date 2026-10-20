@@ -29,6 +29,7 @@ Daftar route terverifikasi dengan `php artisan route:list --except-vendor` (46 r
 | Import dokumen | Input attachment di browser | mom.js + library vendor browser | WebWiringTest; fixture format nyata belum diaudit lengkap |
 | Setting AI | GET/POST `/settings` | [SettingsController](../app/Http/Controllers/SettingsController.php), AiSetting | [SettingsTest](../tests/Feature/Settings/SettingsTest.php), [SettingsSlotTest](../tests/Feature/Settings/SettingsSlotTest.php) |
 | Discovery/ping provider | GET `/settings/models`, GET `/settings/models/stt`, POST `/settings/test` | SettingsController, ProviderCatalog, [BaseUrlValidator](../app/Services/BaseUrlValidator.php) | SettingsSlotTest, [ProviderCatalogTest](../tests/Unit/ProviderCatalogTest.php), [BaseUrlGuardTest](../tests/Feature/Settings/BaseUrlGuardTest.php) |
+| Pencarian model (chat & STT) | Kolom "Cari Model" pada modal Pengaturan AI | [mom.js](../public/js/mom.js) (`applyModelSearch`, `bindModelSearch`) | [ModelSearchTest](../tests/Feature/Settings/ModelSearchTest.php) |
 | HTTP Chat/STT | Caller services/jobs | [NineRouterClient](../app/Services/NineRouterClient.php), [ProviderErrorClassifier](../app/Services/ProviderErrorClassifier.php) | [NineRouterClientTest](../tests/Unit/NineRouterClientTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [ProviderRetryPolicyTest](../tests/Feature/Meeting/ProviderRetryPolicyTest.php) |
 
 Nama test pada tabel menunjukkan lokasi coverage, bukan jaminan E2E semua variasi fitur tersebut.

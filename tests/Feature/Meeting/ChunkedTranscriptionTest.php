@@ -89,7 +89,7 @@ class ChunkedTranscriptionTest extends TestCase
 
         $chunk->refresh();
 
-        $this->assertSame(TranscriptionChunk::STATUS_SUCCEEDED, $chunk->status);
+        $this->assertSame(TranscriptionChunk::STATUS_SUCCEEDED, $chunk->status, 'error: '.(string) $chunk->error_message);
         $this->assertSame('Teks chunk', $chunk->transcript);
         $this->assertSame(1, $chunk->attempts);
         $this->assertSame(1, $calls, 'Chunk hanya boleh diproses satu kali.');
@@ -166,7 +166,11 @@ class ChunkedTranscriptionTest extends TestCase
         $this->assertSame("Satu\nDua\nTiga", $meeting->transcript);
         $this->assertSame('draft', $meeting->status);
         $this->assertSame(TranscriptionRun::STATUS_SUCCEEDED, $run->status);
-        $this->assertNull($meeting->audio_path, 'Audio asli dihapus setelah transkripsi sukses.');
+        $this->assertSame(
+            'uploads/meetings/besar.mp3',
+            $meeting->audio_path,
+            'Audio asli dipertahankan untuk playback (ADR 0008).',
+        );
 
         // Finalizer kedua tidak boleh menulis transcript lagi.
         (new FinalizeMeetingTranscript($run->run_id))->handle();
@@ -548,7 +552,11 @@ class ChunkedTranscriptionTest extends TestCase
         $this->assertSame('Transkrip singkat', $meeting->transcript);
         $this->assertSame('draft', $meeting->status);
         $this->assertSame(1, $calls);
-        $this->assertNull($meeting->audio_path, 'Audio asli dihapus setelah transkripsi inline.');
+        $this->assertSame(
+            'uploads/meetings/kecil.mp3',
+            $meeting->audio_path,
+            'Audio asli dipertahankan untuk playback (ADR 0008).',
+        );
         $this->assertDatabaseCount('meeting_transcription_runs', 0);
         $this->assertDatabaseCount('meeting_transcription_chunks', 0);
     }

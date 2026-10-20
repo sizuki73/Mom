@@ -10,6 +10,7 @@ use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\TranscriptionChunk;
 use App\Models\TranscriptionRun;
+use App\Models\TranscriptSegment;
 use App\Services\ChunkRetry;
 use App\Services\NineRouterClient;
 use Illuminate\Http\Client\ConnectionException;
@@ -282,6 +283,71 @@ class MomController extends Controller
         }
 
         return response()->json(['markdown' => $markdown]);
+    }
+
+    /**
+     * Putar audio asli meeting (streaming inline, 404 bila tidak tersedia).
+     *
+     * Audio asli dipertahankan setelah transkripsi sukses agar transkrip dapat
+     * diikuti secara audio. Lihat ADR 0008.
+     */
+    public function audio(Request $request, Meeting $meeting): BinaryFileResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+        abort_unless(
+            $meeting->audio_path !== null
+                && $meeting->audio_path !== ''
+                && Storage::disk('local')->exists($meeting->audio_path),
+            404,
+        );
+
+        return response()->file(Storage::disk('local')->path($meeting->audio_path), [
+            'Content-Type' => $this->audioMime((string) $meeting->audio_path),
+            'Content-Disposition' => 'inline; filename="'.$this->downloadName($meeting, 'audio').'"',
+        ]);
+    }
+
+    /**
+     * Segmen transkrip bertimestamp (404 bila transkrip tidak bersegmen).
+     */
+    public function segments(Request $request, Meeting $meeting): JsonResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+
+        $segments = TranscriptSegment::query()
+            ->where('meeting_id', $meeting->id)
+            ->orderBy('seq')
+            ->get(['seq', 'start_ms', 'end_ms', 'text', 'speaker']);
+
+        if ($segments->isEmpty()) {
+            abort(404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'segments' => $segments,
+                'audio_url' => $meeting->audio_path !== null && $meeting->audio_path !== ''
+                    ? route('mom.meeting.audio', $meeting)
+                    : null,
+            ],
+        ]);
+    }
+
+    /**
+     * MIME audio berdasarkan ekstensi berkas.
+     */
+    private function audioMime(string $path): string
+    {
+        return match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
+            'mp3' => 'audio/mpeg',
+            'wav' => 'audio/wav',
+            'm4a', 'mp4' => 'audio/mp4',
+            'webm' => 'audio/webm',
+            'ogg' => 'audio/ogg',
+            'flac' => 'audio/flac',
+            default => 'application/octet-stream',
+        };
     }
 
     /**

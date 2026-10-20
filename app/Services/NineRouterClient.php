@@ -163,6 +163,21 @@ class NineRouterClient
      */
     public function transcribe(string $filePath, string $model, string $language): string
     {
+        return $this->transcribeWithSegments($filePath, $model, $language)['text'];
+    }
+
+    /**
+     * Transkripsi audio sekaligus mengembalikan segmen bertimestamp bila
+     * provider mendukung (`verbose_json` + `timestamp_granularities`).
+     *
+     * Timestamp bersifat opsional: provider yang tidak mendukungnya tetap
+     * menghasilkan teks, dengan satu segmen tanpa waktu. Lihat
+     * docs/adr/0008-retensi-audio-dan-transkript-timestamp.md.
+     *
+     * @return array{text: string, duration_ms: int|null, segments: list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>}
+     */
+    public function transcribeWithSegments(string $filePath, string $model, string $language): array
+    {
         if (! is_readable($filePath)) {
             throw new NineRouterException('File audio tidak ditemukan atau tidak terbaca di server — upload ulang file audio.');
         }
@@ -170,7 +185,11 @@ class NineRouterClient
         $contents = file_get_contents($filePath);
 
         if (ProviderCatalog::detect($this->sttBaseUrl) === 'gemini') {
-            return $this->transcribeGemini($filePath, $contents, $model);
+            return [
+                'text' => $this->transcribeGemini($filePath, $contents, $model),
+                'duration_ms' => null,
+                'segments' => [],
+            ];
         }
 
         $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'stt')
@@ -178,14 +197,120 @@ class NineRouterClient
             ->post("{$this->sttBaseUrl}/audio/transcriptions", [
                 'model' => $model,
                 'language' => strtolower(explode('-', $language)[0]),
-                'response_format' => 'json',
+                'response_format' => 'verbose_json',
+                'timestamp_granularities' => ['segment'],
             ]));
 
-        $this->ensureSuccess($response, $this->sttLabel);
+        try {
+            $this->ensureSuccess($response, $this->sttLabel);
+        } catch (NineRouterException $e) {
+            // Sebagian provider tidak menerima `verbose_json`. Falls back ke
+            // bentuk sederhana: transcript tetap obtenu, tanpa timestamp.
+            if ($e->status !== 400) {
+                throw $e;
+            }
+
+            $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'stt')
+                ->attach('file', $contents, basename($filePath))
+                ->post("{$this->sttBaseUrl}/audio/transcriptions", [
+                    'model' => $model,
+                    'language' => strtolower(explode('-', $language)[0]),
+                    'response_format' => 'json',
+                ]));
+
+            $this->ensureSuccess($response, $this->sttLabel);
+        }
 
         $text = $response->json('text');
+        $text = is_string($text) ? $text : '';
 
-        return is_string($text) ? $text : '';
+        $segments = $this->parseSegments($response->json('segments'), $text);
+
+        return [
+            'text' => $text,
+            'duration_ms' => $this->toMilliseconds($response->json('duration')),
+            'segments' => $segments,
+        ];
+    }
+
+    /**
+     * Ubah segmen upstream (detik, float) menjadi milidetik bulat ke bawah.
+     *
+     * @param  mixed  $raw  Segmen dari respons provider.
+     * @param  string  $fallbackText  Teks penuh bila provider tidak mengembalikan segmen.
+     * @return list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>
+     */
+    private function parseSegments(mixed $raw, string $fallbackText): array
+    {
+        if (! is_array($raw) || $raw === []) {
+            return $fallbackText === '' ? [] : [[
+                'start_ms' => null,
+                'end_ms' => null,
+                'text' => $fallbackText,
+                'speaker' => null,
+            ]];
+        }
+
+        $segments = [];
+
+        foreach ($raw as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $text = $item['text'] ?? '';
+
+            if (! is_string($text) || trim($text) === '') {
+                continue;
+            }
+
+            $segments[] = [
+                'start_ms' => $this->toMilliseconds($item['start'] ?? null),
+                'end_ms' => $this->toMilliseconds($item['end'] ?? null),
+                'text' => $text,
+                'speaker' => $this->speakerLabel($item),
+            ];
+        }
+
+        if ($segments === [] && $fallbackText !== '') {
+            return [[
+                'start_ms' => null,
+                'end_ms' => null,
+                'text' => $fallbackText,
+                'speaker' => null,
+            ]];
+        }
+
+        return $segments;
+    }
+
+    private function toMilliseconds(mixed $value): ?int
+    {
+        if (is_int($value) || is_float($value)) {
+            return (int) max(0, floor($value * 1000));
+        }
+
+        if (is_string($value) && is_numeric($value)) {
+            return (int) max(0, floor((float) $value * 1000));
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<mixed>  $item
+     */
+    private function speakerLabel(array $item): ?string
+    {
+        foreach (['speaker_label', 'speaker'] as $key) {
+            $value = $item[$key] ?? null;
+
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
     }
 
     /**

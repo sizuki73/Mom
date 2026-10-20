@@ -30,6 +30,7 @@ Status keputusan: `Proposed`, `Accepted`, `Rejected`, `Superseded`. Status imple
 | 0005 | [Validasi Base URL provider (pencegahan SSRF)](0005-validasi-base-url-provider.md) | Accepted | diterapkan | 2026-10-20 |
 | 0006 | [Retensi artefak chunk dan penjadwalan recovery](0006-retensi-artefak-dan-penjadwalan-recovery.md) | Accepted | diterapkan | 2026-10-20 |
 | 0007 | [Verifikasi concurrency memakai MySQL dan dua proses worker](0007-verifikasi-concurrency.md) | Accepted | diterapkan | 2026-10-20 |
+| 0008 | [Retensi audio asli dan transkript bertimestamp](0008-retensi-audio-dan-transkript-timestamp.md) | Accepted | diterapkan | 2026-10-20 |
 
 Keduanya disetujui pemilik repository pada 20 Oktober 2026, sebelum implementasi Fase 1 dimulai. Isi keputusan dan alasannya ada di masing-masing file; ringkasan di sini bukan pengganti.
 

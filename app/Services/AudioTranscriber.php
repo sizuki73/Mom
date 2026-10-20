@@ -22,4 +22,18 @@ class AudioTranscriber
 
         return $client->transcribe($filePath, $model, $language);
     }
+
+    /**
+     * Transkripsi satu berkas sekaligus mengembalikan segmen bertimestamp bila
+     * provider mendukungnya.
+     *
+     * @return array{text: string, duration_ms: int|null, segments: list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>}
+     */
+    public function transcribeWithSegments(NineRouterClient $client, string $filePath, AiSetting $setting): array
+    {
+        $model = (string) $setting->stt_model;
+        $language = (string) ($setting->rec_lang ?: 'id-ID');
+
+        return $client->transcribeWithSegments($filePath, $model, $language);
+    }
 }

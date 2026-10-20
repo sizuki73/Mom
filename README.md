@@ -9,7 +9,9 @@ Aplikasi Laravel untuk mengubah rekaman atau jalannya rapat menjadi notulen (Min
 - **MoM terstruktur**: prompt menghasilkan 17 bagian (executive summary, keputusan, action plan, analisa masalah, risiko, open issues, prioritas, follow-up, dan lainnya).
 - **Ringkasan cepat**: ringkasan tiga bagian tanpa pipeline penuh.
 - **Riwayat rapat**: lihat, edit, unduh Markdown/PDF, dan hapus meeting sesuai hak akses (owner atau admin).
-- **Pengaturan per pengguna**: slot Chat dan STT terpisah dengan provider, base URL, model, dan key sendiri. Key disimpan terenkripsi dan ditampilkan dalam bentuk mask.
+- **Audio & transkrip**: rekaman asli dipertahankan setelah transkripsi sukses, sehingga transcript dapat didengarkan lewat pemutar audio di panel dokumen. Transkrip dari provider yang mendukung timestamp disimpan per segmen beserta waktunya.
+- **Pengaturan per pengguna**: slot Chat dan STT terpisah dengan provider, base URL, model, dan key sendiri. Key disimpan terenkripsi; kolom input hanya menampilkan 4 digit awal sehingga key tidak perlu diinput ulang saat provider diganti.
+- **Pencarian model**: kolom "Cari Model" pada modal Pengaturan AI menyaring daftar model chat dan STT, lengkap dengan jumlah model yang cocok.
 - **API v1**: login token Sanctum, pengelolaan meeting, transkripsi, generasi, status, serta unduhan.
 - **Tanpa build frontend**: aset memakai CSS/JS statis di `public/`.
 
@@ -124,7 +126,7 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 273 test / 1287 assertions + 7 concurrency, lihat catatan)
+php artisan test                 # suite (baseline 292 test / 1352 assertions + 7 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build

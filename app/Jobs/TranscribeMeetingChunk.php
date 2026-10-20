@@ -69,7 +69,7 @@ class TranscribeMeetingChunk implements ShouldQueue
         }
 
         try {
-            $text = $this->transcribe($chunk, $run);
+            $result = $this->transcribe($chunk, $run);
         } catch (Throwable $e) {
             $this->releaseClaim($chunk);
 
@@ -83,12 +83,18 @@ class TranscribeMeetingChunk implements ShouldQueue
             return;
         }
 
+        $text = (string) ($result['text'] ?? '');
+        $segments = is_array($result['segments'] ?? null) ? $result['segments'] : [];
+        $durationMs = is_int($result['duration_ms'] ?? null) ? $result['duration_ms'] : null;
+
         try {
             TranscriptionChunk::query()
                 ->where('id', $chunk->id)
                 ->update([
                     'status' => TranscriptionChunk::STATUS_SUCCEEDED,
                     'transcript' => $text,
+                    'duration_ms' => $durationMs,
+                    'segments' => $segments === [] ? null : json_encode($segments),
                     'error_message' => null,
                     'claimed_at' => null,
                     'finished_at' => now(),
@@ -146,7 +152,10 @@ class TranscribeMeetingChunk implements ShouldQueue
             ]);
     }
 
-    private function transcribe(TranscriptionChunk $chunk, TranscriptionRun $run): string
+    /**
+     * @return array{text: string, duration_ms: int|null, segments: list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>}
+     */
+    private function transcribe(TranscriptionChunk $chunk, TranscriptionRun $run): array
     {
         $meeting = Meeting::find($run->meeting_id);
 
@@ -163,7 +172,7 @@ class TranscribeMeetingChunk implements ShouldQueue
         $user = $meeting->user;
         $setting = AiSetting::forUser($user);
 
-        return NineRouterClient::forUser($user)->transcribe(
+        return NineRouterClient::forUser($user)->transcribeWithSegments(
             Storage::disk('local')->path($path),
             (string) $setting->stt_model,
             (string) ($setting->rec_lang ?: 'id-ID'),

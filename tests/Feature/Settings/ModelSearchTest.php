@@ -1,0 +1,58 @@
+<?php
+
+namespace Tests\Feature\Settings;
+
+use Illuminate\Contracts\Console\Kernel;
+use Tests\TestCase;
+
+/**
+ * Kontrak kolom pencarian model pada menu Pengaturan AI.
+ *
+ * Logika penyaringan berada di `public/js/mom.js` dan diverifikasi manual
+ * lewat browser; test ini menjaga kontrak DOM yang dipakai JS tersebut.
+ */
+class ModelSearchTest extends TestCase
+{
+    public function test_settings_page_has_search_inputs_for_chat_and_stt_models(): void
+    {
+        $html = $this->settingsModalHtml();
+
+        $this->assertStringContainsString('id="chatModelSearch"', $html);
+        $this->assertStringContainsString('id="sttModelSearch"', $html);
+        $this->assertStringContainsString('id="chatModelSearchHint"', $html);
+        $this->assertStringContainsString('id="sttModelSearchHint"', $html);
+    }
+
+    public function test_model_selects_point_to_their_search_input(): void
+    {
+        $html = $this->settingsModalHtml();
+
+        $this->assertStringContainsString('id="chatModelSetting"', $html);
+        $this->assertStringContainsString('data-search-input="chatModelSearch"', $html);
+        $this->assertStringContainsString('data-search-input="sttModelSearch"', $html);
+        $this->assertStringContainsString('data-search-hint="chatModelSearchHint"', $html);
+        $this->assertStringContainsString('data-search-hint="sttModelSearchHint"', $html);
+    }
+
+    public function test_javascript_implements_search_filtering(): void
+    {
+        $js = (string) file_get_contents(base_path('public/js/mom.js'));
+
+        $this->assertStringContainsString('function applyModelSearch(', $js);
+        $this->assertStringContainsString('function bindModelSearch(', $js);
+        $this->assertStringContainsString('modelCatalog', $js);
+    }
+
+    private function settingsModalHtml(): string
+    {
+        $app = require base_path('bootstrap/app.php');
+        $app->make(Kernel::class)->bootstrap();
+
+        $view = view('layouts.app', [
+            'title' => 'MoM',
+            'slot' => '',
+        ]);
+
+        return $view->render();
+    }
+}

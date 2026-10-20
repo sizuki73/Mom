@@ -386,23 +386,9 @@ function applyServerSettings(data) {
   if (!data) return;
   serverSettings = data;
   settingsEls.baseUrl.value = data.base_url || '';
-  settingsEls.apiKey.value = '';
-  if (data.has_key) {
-    settingsEls.apiKeyHint.style.display = 'block';
-    settingsEls.apiKeyHint.textContent = 'API key tersimpan: ' + (data.api_key_masked || 'ya') + ' — biarkan kolom kosong untuk mempertahankannya.';
-  } else {
-    settingsEls.apiKeyHint.style.display = 'none';
-    settingsEls.apiKeyHint.textContent = '';
-  }
+  applyKeyField(settingsEls.apiKey, data.has_key, data.api_key_prefix);
   settingsEls.sttBaseUrl.value = data.stt_base_url || '';
-  settingsEls.sttApiKey.value = '';
-  if (data.stt_has_key) {
-    settingsEls.sttApiKeyHint.style.display = 'block';
-    settingsEls.sttApiKeyHint.textContent = 'API key tersimpan: ' + (data.stt_api_key_masked || 'ya') + ' — biarkan kolom kosong untuk mempertahankannya.';
-  } else {
-    settingsEls.sttApiKeyHint.style.display = 'none';
-    settingsEls.sttApiKeyHint.textContent = '';
-  }
+  applyKeyField(settingsEls.sttApiKey, data.stt_has_key, data.stt_api_key_prefix);
   if (data.providers && data.providers.length) {
     renderProviderOptions(settingsEls.providerChat, data.providers, data.provider_chat);
     renderProviderOptions(settingsEls.providerStt, data.providers, data.provider_stt);
@@ -421,6 +407,58 @@ function applyServerSettings(data) {
   settingsEls.recLangSetting.value = settings.recLang;
   saveSettings();
   hasValidConfig = computeHasValidConfig(data);
+}
+
+/**
+ * Kolom API key: menampilkan 4 digit awal key yang tersimpan, atau meminta
+ * input bila belum ada key.
+ *
+ * Kolom bertipe "text" selama isinya hanya 4 digit awal (aman ditampilkan),
+ * dan berubah menjadi "password" begitu pengguna menyunting isinya.
+ */
+function applyKeyField(input, hasKey, prefix) {
+  const saved = hasKey && prefix ? prefix : '';
+
+  input.value = saved;
+  input.type = saved ? 'text' : 'password';
+  input.dataset.savedPrefix = saved;
+  input.dataset.dirty = '0';
+  input.placeholder = hasKey
+    ? '4 digit awal: ' + saved
+    : 'Silahkan input API Key';
+
+  const hint = input.id === 'apiKeySetting'
+    ? settingsEls.apiKeyHint
+    : settingsEls.sttApiKeyHint;
+
+  if (hint) {
+    hint.style.display = 'block';
+    hint.textContent = hasKey
+      ? 'API key tersimpan. Kolom menampilkan 4 digit awal — biarkan untuk mempertahankan key yang ada.'
+      : 'Silahkan input API Key.';
+  }
+}
+
+/**
+ * Key dianggap tersimpan bila isinya masih sama dengan 4 digit awal yang
+ * ditampilkan. Nilai yang tidak lagi sama berarti pengguna menyunting key.
+ */
+function keyFieldValue(input) {
+  const value = input.value.trim();
+
+  if (value === '') {
+    return '';
+  }
+
+  if (input.dataset.dirty === '1') {
+    return value;
+  }
+
+  if (value === input.dataset.savedPrefix) {
+    return '';
+  }
+
+  return value;
 }
 
 /** Update gerbang generate + tampilan dot/koneksi sesuai backendReady & hasValidConfig. */
@@ -449,15 +487,36 @@ function currentModelValue(selectEl, manualEl) {
 /** Isi select model; fallback input manual bila daftar kosong/gagal/manual:true.
  *  combos (opsional, slot chat) → optgroup "Combo" di atas "Model lainnya". */
 function populateModelControls(selectEl, manualEl, models, current, forceManual, combos) {
+  const searchInput = document.getElementById(selectEl.dataset.searchInput || '');
+  const searchHint = document.getElementById(selectEl.dataset.searchHint || '');
+
   if (forceManual || !models || !models.length) {
     selectEl.style.display = 'none';
     manualEl.style.display = 'block';
     manualEl.value = current || '';
+    modelCatalog.set(selectEl, { models: [], combos: [] });
+
+    if (searchInput) {
+      searchInput.style.display = 'none';
+      searchInput.value = '';
+    }
+
+    if (searchHint) {
+      searchHint.style.display = 'none';
+      searchHint.textContent = '';
+    }
+
     return;
+  }
+
+  if (searchInput) {
+    searchInput.style.display = '';
   }
   const list = models.slice();
   const comboIds = (combos || []).filter((id) => list.indexOf(id) !== -1);
   const restIds = list.filter((id) => comboIds.indexOf(id) === -1);
+  const selected = (current && list.indexOf(current) !== -1) ? current : list[0];
+  modelCatalog.set(selectEl, { models: list, combos: comboIds, selected: selected });
   selectEl.innerHTML = '';
   const appendOption = (parent, id) => {
     const option = document.createElement('option');
@@ -478,9 +537,150 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual,
     list.forEach((id) => appendOption(selectEl, id));
   }
   // Auto-pilih: model tersimpan bila ada di daftar, selain itu opsi pertama.
-  selectEl.value = (current && list.indexOf(current) !== -1) ? current : list[0];
+  selectEl.value = selected;
   selectEl.style.display = '';
   manualEl.style.display = 'none';
+  applyModelSearch(selectEl);
+}
+
+/**
+ * Daftar model lengkap per select, dipakai untuk membangun ulang opsi saat
+ * pencarian berubah.
+ */
+const modelCatalog = new WeakMap();
+
+/**
+ * Saring opsi select sesuai teks pencarian.
+ *
+ * Native <select> tidak punya kolom pencarian, jadi daftar opsi dibangun ulang
+ * hanya dari model yang cocok. Model yang sedang tersimpan tetap dipertahankan
+ * sebagai opsi tersendiri supaya pilihan tidak hilang saat pengguna menyaring.
+ */
+function applyModelSearch(selectEl) {
+  const entry = modelCatalog.get(selectEl);
+
+  if (!entry || !entry.models.length) {
+    return;
+  }
+
+  const input = document.getElementById(selectEl.dataset.searchInput || '');
+  const hint = document.getElementById(selectEl.dataset.searchHint || '');
+  const query = (input ? input.value : '').trim().toLowerCase();
+  const rawQuery = input ? input.value.trim() : '';
+  const current = selectEl.value;
+
+  const matches = entry.models.filter((id) => !query || id.toLowerCase().indexOf(query) !== -1);
+
+  // Model yang sedang terpilih tetap dipertahankan sebagai opsi tersendiri
+  // supaya pilihan pengguna tidak hilang saat sedang menyaring.
+  const active = selectEl.value || entry.selected;
+  const preserved = active && matches.indexOf(active) === -1 ? active : null;
+
+  selectEl.innerHTML = '';
+
+  const appendOption = (parent, id, preservedFlag) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = preservedFlag ? id + ' (model tersimpan)' : id;
+
+    if (preservedFlag) {
+      option.dataset.preserved = '1';
+    }
+
+    parent.appendChild(option);
+  };
+
+  const comboMatches = entry.combos.filter((id) => matches.indexOf(id) !== -1);
+  const restMatches = matches.filter((id) => comboMatches.indexOf(id) === -1);
+
+  if (preserved) {
+    appendOption(selectEl, preserved, true);
+  }
+
+  if (comboMatches.length) {
+    const comboGroup = document.createElement('optgroup');
+    comboGroup.label = 'Combo';
+    comboMatches.forEach((id) => appendOption(comboGroup, id, false));
+    selectEl.appendChild(comboGroup);
+  }
+
+  if (restMatches.length) {
+    if (comboMatches.length) {
+      const restGroup = document.createElement('optgroup');
+      restGroup.label = 'Model lainnya';
+      restMatches.forEach((id) => appendOption(restGroup, id, false));
+      selectEl.appendChild(restGroup);
+    } else {
+      restMatches.forEach((id) => appendOption(selectEl, id, false));
+    }
+  }
+
+  // Pilihan: model terpilih bila masih ada, else model tersimpan, else hasil pertama.
+  const available = Array.from(selectEl.options).map((o) => o.value);
+
+  if (current && available.indexOf(current) !== -1) {
+    selectEl.value = current;
+  } else if (preserved) {
+    selectEl.value = preserved;
+  } else if (available.length) {
+    selectEl.value = available[0];
+  }
+
+  if (!hint) {
+    return;
+  }
+
+  if (!rawQuery) {
+    hint.style.display = 'none';
+    hint.textContent = '';
+
+    return;
+  }
+
+  hint.style.display = 'block';
+  hint.textContent = matches.length > 0
+    ? `${matches.length} dari ${entry.models.length} model cocok dengan "${rawQuery}".`
+    : `Tidak ada model yang cocok dengan "${rawQuery}".`;
+}
+
+/**
+ * Sambungkan kolom pencarian dengan select model miliknya.
+ */
+function bindModelSearch(selectEl) {
+  const input = document.getElementById(selectEl.dataset.searchInput || '');
+
+  if (!input || input.dataset.bound === '1') {
+    return;
+  }
+
+  input.dataset.bound = '1';
+  input.addEventListener('input', () => applyModelSearch(selectEl));
+  input.addEventListener('search', () => applyModelSearch(selectEl));
+
+  // Model yang dipilih pengguna menjadi acuan "model tersimpan" berikutnya.
+  selectEl.addEventListener('change', () => {
+    const entry = modelCatalog.get(selectEl);
+
+    if (entry) {
+      entry.selected = selectEl.value;
+    }
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') {
+      return;
+    }
+
+    event.preventDefault();
+
+    // Pilih model pertama yang cocok dengan pencarian; opsi "model tersimpan"
+    // yang dipertahankan tidak ikut dipilih.
+    const first = Array.from(selectEl.options).find((o) => !o.dataset.preserved);
+
+    if (first) {
+      selectEl.value = first.value;
+      selectEl.dispatchEvent(new Event('change'));
+    }
+  });
 }
 
 /** POST /settings — api_key kosong/tidak dikirim = key lama dipertahankan oleh backend. */
@@ -496,9 +696,9 @@ async function persistSettings() {
     quality_tier_quick: settingsEls.tierQuick.value,
     rec_lang: settingsEls.recLangSetting.value,
   };
-  const key = settingsEls.apiKey.value.trim();
+  const key = keyFieldValue(settingsEls.apiKey);
   if (key) payload.api_key = key;
-  const sttKey = settingsEls.sttApiKey.value.trim();
+  const sttKey = keyFieldValue(settingsEls.sttApiKey);
   if (sttKey) payload.stt_api_key = sttKey;
 
   const json = await apiFetch('/settings', {
@@ -508,8 +708,6 @@ async function persistSettings() {
   });
 
   applyServerSettings(json.data);
-  settingsEls.apiKey.value = '';
-  settingsEls.sttApiKey.value = '';
   refreshConfigGates();
   return json;
 }
@@ -549,7 +747,8 @@ async function fetchSlotModels(slot, autoPersist) {
   const keyEl = isStt ? settingsEls.sttApiKey : settingsEls.apiKey;
   const query = new URLSearchParams();
   if (baseEl.value.trim()) query.set('base_url', baseEl.value.trim());
-  if (keyEl.value.trim()) query.set('api_key', keyEl.value.trim());
+  const slotKey = keyFieldValue(keyEl);
+  if (slotKey) query.set('api_key', slotKey);
   const path = (isStt ? '/settings/models/stt' : '/settings/models') + (query.toString() ? '?' + query.toString() : '');
 
   try {
@@ -631,11 +830,19 @@ settingsEls.chatModel.addEventListener('change', () => persistSettings());
 settingsEls.chatModelManual.addEventListener('change', () => persistSettings());
 settingsEls.sttModel.addEventListener('change', () => persistSettings());
 settingsEls.sttModelManual.addEventListener('change', () => persistSettings());
+settingsEls.apiKey.addEventListener('input', () => {
+  settingsEls.apiKey.dataset.dirty = '1';
+  settingsEls.apiKey.type = 'password';
+});
+settingsEls.sttApiKey.addEventListener('input', () => {
+  settingsEls.sttApiKey.dataset.dirty = '1';
+  settingsEls.sttApiKey.type = 'password';
+});
 settingsEls.apiKey.addEventListener('change', () => {
-  if (settingsEls.apiKey.value.trim()) { persistSettings(); scheduleModelLoad('chat', true); }
+  if (keyFieldValue(settingsEls.apiKey)) { persistSettings(); scheduleModelLoad('chat', true); }
 });
 settingsEls.sttApiKey.addEventListener('change', () => {
-  if (settingsEls.sttApiKey.value.trim()) { persistSettings(); scheduleModelLoad('stt', true); }
+  if (keyFieldValue(settingsEls.sttApiKey)) { persistSettings(); scheduleModelLoad('stt', true); }
 });
 
 /** Periksa Ulang = simpan pengaturan lalu POST /settings/test → dot agregat + dua baris status per slot. */
@@ -675,6 +882,10 @@ async function init() {
   settingsEls.tierFull.value = settings.tierFull;
   settingsEls.tierQuick.value = settings.tierQuick;
   settingsEls.recLangSetting.value = settings.recLang;
+
+  // Kolom pencarian model tersambung ke select chat & STT.
+  bindModelSearch(settingsEls.chatModel);
+  bindModelSearch(settingsEls.sttModel);
 
   // Status awal sampai probe backend selesai: generate disabled + notice default.
   els.generateBtn.disabled = true;
@@ -1023,6 +1234,7 @@ function handlePollStatus(run, st) {
       applyTranscript(st.transcript);
       endRun(run, 'Transkripsi selesai — periksa kolom Transkrip.', 'dot done');
       showToast('Transkripsi selesai');
+      showAudioPlayer(run.id);
       return;
     }
     // Upload selesai, menunggu worker menjalankan job STT (status masih draft).
@@ -1042,6 +1254,7 @@ function handlePollStatus(run, st) {
     els.downloadPdfBtn.disabled = false;
     endRun(run, 'MoM selesai disusun', 'dot done');
     if (run.mode === 'generate') saveCurrentToHistory(true);
+    showAudioPlayer(run.id);
     return;
   }
 
@@ -1535,6 +1748,52 @@ function openMeetingDetail(m) {
 
   if (m.status === 'failed' && m.error_message) setNotice(esc(m.error_message), 'error');
   updateRetryButton(m.transcription);
+  showAudioPlayer(m.id);
+}
+
+/**
+ * Tampilkan pemutar audio asli meeting bila berkas audio tersedia.
+ *
+ * Audio asli dipertahankan setelah transkripsi sukses supaya transkrip dapat
+ * didengarkan. Lihat ADR 0008.
+ */
+async function showAudioPlayer(meetingId) {
+  const box = document.getElementById('audioPlayerBox');
+  const player = document.getElementById('audioPlayer');
+  const hint = document.getElementById('audioHint');
+
+  if (!box || !player || !meetingId) {
+    if (box) box.style.display = 'none';
+
+    return;
+  }
+
+  const url = '/mom/' + meetingId + '/audio';
+
+  try {
+    const res = await fetch(url, { method: 'HEAD' });
+
+    if (!res.ok) {
+      box.style.display = 'none';
+
+      return;
+    }
+  } catch (e) {
+    box.style.display = 'none';
+
+    return;
+  }
+
+  if (player.getAttribute('src') !== url) {
+    player.setAttribute('src', url);
+  }
+
+  box.style.display = 'block';
+
+  if (hint) {
+    hint.style.display = 'none';
+    hint.textContent = '';
+  }
 }
 
 async function openHistory() {
@@ -1673,6 +1932,12 @@ function resetForm() {
   els.downloadPdfBtn.disabled = true;
   els.docToolbar.style.display = 'none';
   els.docBody.innerHTML = EMPTY_PLACEHOLDER;
+
+  const audioBox = document.getElementById('audioPlayerBox');
+  const audioPlayer = document.getElementById('audioPlayer');
+
+  if (audioBox) audioBox.style.display = 'none';
+  if (audioPlayer) audioPlayer.removeAttribute('src');
 
   if (els.generateBtn.disabled) setNotice('Fitur AI belum dikonfigurasi…', 'warn');
   els.nama.focus();

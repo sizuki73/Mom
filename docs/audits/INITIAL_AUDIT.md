@@ -139,6 +139,17 @@ Verifikasi manual (server lokal, mock provider di `127.0.0.1:20999` yang selalu 
 
 Test baru: `PruneChunkArtifactsTest` (11) — orphan, run `succeeded`/`superseded`, run `failed` sebelum/sesudah ambang usia, run `pending`/`processing` yang tidak boleh tersentuh, `--dry-run`, idempotensi, `--limit`, dan file di luar `chunks/` yang tidak terpengaruh.
 
+### Revisi 2026-10-20 — retensi audio, transkrip bersegmen, dan pencarian model
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **292 tests passed, 1352 assertions** (+7 concurrency ter-skip) |
+| `vendor/bin/pint --test --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+| Uji manual browser (agent-browser) | Kolom "Cari Model" menyaring 9→2 model untuk "gemini"; "Enter" memilih model yang cocok (bukan model tersimpan); pesan "Tidak ada model yang cocok"; daftar penuh kembali saat pencarian dikosongkan; model tersimpan di server (`google/gemini-2.5-pro`) |
+
+Perubahan: `meetings.audio_path` tidak lagi dihapus setelah transkripsi sukses (audio asli dipertahankan untuk playback, ADR 0008); tabel `meeting_transcript_segments` menyimpan segmen beserta `start_ms`/`end_ms`; endpoint `GET /mom/{meeting}/audio` dan `GET /mom/{meeting}/segments` (web + API); pemutar audio di panel dokumen; kolom "Cari Model" untuk chat dan STT; kolom API key menampilkan 4 digit awal dan tidak pernah tertimpa saat provider diganti.
+
 ### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
 
 Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memakai MySQL sungguhan (`mom_app_concurrency`), queue `database`, mock provider OpenAI-compatible yang mencatat jumlah panggilan STT, dan dua proses `queue:work` nyata.

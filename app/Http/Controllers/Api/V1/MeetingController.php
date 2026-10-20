@@ -135,6 +135,16 @@ class MeetingController extends Controller
         return $this->web->markdown($request, $meeting);
     }
 
+    public function audio(Request $request, Meeting $meeting): BinaryFileResponse
+    {
+        return $this->web->audio($request, $meeting);
+    }
+
+    public function segments(Request $request, Meeting $meeting): JsonResponse
+    {
+        return $this->envelope($this->web->segments($request, $meeting), 'Segmen transkrip dimuat.');
+    }
+
     private function listing(Request $request): JsonResponse
     {
         $user = $request->user();

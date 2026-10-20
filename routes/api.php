@@ -23,6 +23,8 @@ Route::prefix('v1')->group(function () {
         Route::get('meetings/{meeting}/status', [MeetingController::class, 'status']);
         Route::get('meetings/{meeting}/pdf', [MeetingController::class, 'pdf']);
         Route::get('meetings/{meeting}/markdown', [MeetingController::class, 'markdown']);
+        Route::get('meetings/{meeting}/audio', [MeetingController::class, 'audio']);
+        Route::get('meetings/{meeting}/segments', [MeetingController::class, 'segments']);
         Route::post('meetings/{meeting}/generate', [MeetingController::class, 'generate']);
         Route::post('meetings/{meeting}/transcribe', [MeetingController::class, 'transcribe']);
         Route::post('meetings/{meeting}/retry-transcription', [MeetingController::class, 'retryTranscription']);

@@ -42,7 +42,7 @@ Deliverable kecil:
 
 **Prerequisite:** fase 0 (sebagian selesai: `dev.bat` dan CI Actions) dan ADR storage/retensi/state/claim identity — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md) dan [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) sudah Accepted.
 
-**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API, kebijakan retry transient/permanent ([ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md)), dan sweep artefak plus jadwal recovery ([ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md)).
+**Status: implementasi inti selesai.** Yang sudah ada: migration tabel run/chunk, `ChunkPlanner`, job per chunk dengan klaim atomik, finalizer idempoten, perintah recovery, retry chunk yang gagal ([ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md)) beserta wiring UI/API, kebijakan retry transient/permanent ([ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md)), sweep artefak + jadwal recovery ([ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md)), verifikasi concurrency ([ADR 0007](adr/0007-verifikasi-concurrency.md)), dan retain audio + transkrip bersegmen ([ADR 0008](adr/0008-retensi-audio-dan-transkript-timestamp.md)).
 
 Urutan delivery:
 

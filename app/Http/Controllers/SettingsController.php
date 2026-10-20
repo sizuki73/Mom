@@ -462,8 +462,10 @@ class SettingsController extends Controller
             'rec_lang' => $setting->rec_lang,
             'has_key' => $setting->api_key !== null && $setting->api_key !== '',
             'api_key_masked' => $setting->maskedKey(),
+            'api_key_prefix' => $setting->keyPrefix(),
             'stt_has_key' => $setting->stt_api_key !== null && $setting->stt_api_key !== '',
             'stt_api_key_masked' => $setting->maskedSttKey(),
+            'stt_api_key_prefix' => $setting->sttKeyPrefix(),
             'stt_supported' => ProviderCatalog::supportsStt((string) $setting->provider_stt),
             'providers' => ProviderCatalog::all(),
         ];

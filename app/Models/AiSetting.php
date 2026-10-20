@@ -96,6 +96,24 @@ class AiSetting extends Model
         return self::maskKey($this->stt_api_key);
     }
 
+    /**
+     * Empat karakter pertama API key chat, ditampilkan di kolom input.
+     *
+     * Bukan secret utuh; hanya petunjuk bahwa key sudah tersimpan.
+     */
+    public function keyPrefix(): ?string
+    {
+        return self::prefixOf($this->api_key);
+    }
+
+    /**
+     * Empat karakter pertama API key slot audio, ditampilkan di kolom input.
+     */
+    public function sttKeyPrefix(): ?string
+    {
+        return self::prefixOf($this->stt_api_key);
+    }
+
     private static function maskKey(?string $key): ?string
     {
         if ($key === null || strlen($key) < 5) {
@@ -103,6 +121,18 @@ class AiSetting extends Model
         }
 
         return 'sk-…'.substr($key, -4);
+    }
+
+    /**
+     * Empat karakter pertama key; null bila key belum tersimpan.
+     */
+    private static function prefixOf(?string $key): ?string
+    {
+        if ($key === null || $key === '') {
+            return null;
+        }
+
+        return substr($key, 0, 4);
     }
 
     /**

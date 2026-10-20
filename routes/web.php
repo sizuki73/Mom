@@ -35,6 +35,8 @@ Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
     Route::post('/{meeting}/retry-transcription', [MomController::class, 'retryTranscription'])->name('meeting.retry-transcription');
     Route::get('/{meeting}/pdf', [MomController::class, 'pdf'])->name('pdf');
     Route::get('/{meeting}/markdown', [MomController::class, 'markdown'])->name('markdown');
+    Route::get('/{meeting}/audio', [MomController::class, 'audio'])->name('meeting.audio');
+    Route::get('/{meeting}/segments', [MomController::class, 'segments'])->name('meeting.segments');
     Route::get('/{meeting}', [MomController::class, 'show'])->name('show');
     Route::post('/{meeting}/save', [MomController::class, 'save'])->name('save');
     Route::delete('/{meeting}', [MomController::class, 'destroy'])->name('destroy');

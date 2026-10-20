@@ -5,11 +5,13 @@ namespace App\Jobs;
 use App\Models\Meeting;
 use App\Models\TranscriptionChunk;
 use App\Models\TranscriptionRun;
+use App\Services\TranscriptSegmentWriter;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -116,12 +118,35 @@ class FinalizeMeetingTranscript implements ShouldQueue
             return;
         }
 
-        $this->forgetSourceAudio($run);
+        $this->writeSegments($run, $chunks);
+
         $this->cleanup($run);
 
         if ($run->follow_up === TranscriptionRun::FOLLOW_UP_GENERATE) {
             GenerateMeetingMinutes::dispatch($run->meeting_id);
         }
+    }
+
+    /**
+     * Simpan segmen bertimestamp (bila provider menyediakannya).
+     *
+     * @param  Collection<int, TranscriptionChunk>  $chunks
+     */
+    private function writeSegments(TranscriptionRun $run, $chunks): void
+    {
+        $meeting = Meeting::find($run->meeting_id);
+
+        if ($meeting === null) {
+            return;
+        }
+
+        $global = app(TranscriptSegmentWriter::class)->globalSegments($chunks);
+
+        if ($global === []) {
+            return;
+        }
+
+        app(TranscriptSegmentWriter::class)->write($meeting, $run->run_id, $global);
     }
 
     /**
@@ -166,29 +191,12 @@ class FinalizeMeetingTranscript implements ShouldQueue
      *
      * Saat run gagal permanen artefak justru dipertahankan agar chunk yang
      * gagal dapat dicoba lagi tanpa memotong ulang audio. Lihat ADR 0003.
+     *
+     * Audio asli **tidak** dihapus: audio asli dipertahankan untuk playback.
+     * Lihat ADR 0008.
      */
     private function cleanup(TranscriptionRun $run): void
     {
         Storage::disk('local')->deleteDirectory('chunks/'.$run->run_id);
-    }
-
-    /**
-     * Audio asli dihapus hanya setelah transcript berhasil tersimpan, agar
-     * file tetap tersedia saat run gagal dan pengguna ingin mencoba lagi.
-     */
-    private function forgetSourceAudio(TranscriptionRun $run): void
-    {
-        $sourcePath = (string) $run->source_audio_path;
-
-        if ($sourcePath === '') {
-            return;
-        }
-
-        Storage::disk('local')->delete($sourcePath);
-
-        Meeting::query()
-            ->whereKey($run->meeting_id)
-            ->where('audio_path', $sourcePath)
-            ->update(['audio_path' => null]);
     }
 }

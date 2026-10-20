@@ -53,19 +53,24 @@ class MeetingTranscriber
         $this->planner->supersedeActiveRuns($meeting);
 
         if ($size === false || $size <= AudioTranscriber::INLINE_MAX_BYTES) {
-            $text = $this->transcriber->transcribe(
+            $result = $this->transcriber->transcribeWithSegments(
                 NineRouterClient::forUser($user),
                 $absolutePath,
                 $setting,
             );
+
+            $text = (string) ($result['text'] ?? '');
+            $segments = is_array($result['segments'] ?? null) ? $result['segments'] : [];
+
+            if ($segments !== []) {
+                app(TranscriptSegmentWriter::class)->write($meeting, null, $segments);
+            }
 
             $meeting->update([
                 'transcript' => $text,
                 'progress_percent' => null,
                 'progress_note' => 'Transkripsi selesai ('.mb_strlen($text).' karakter)',
             ]);
-
-            $this->forgetSourceAudio($meeting);
 
             return null;
         }
@@ -80,21 +85,5 @@ class MeetingTranscriber
         }
 
         return $run;
-    }
-
-    /**
-     * Audio asli dihapus setelah transcript berhasil disimpan, sesuai
-     * keputusan retensi pada ADR 0001.
-     */
-    public function forgetSourceAudio(Meeting $meeting): void
-    {
-        $storedPath = (string) $meeting->audio_path;
-
-        if ($storedPath === '') {
-            return;
-        }
-
-        Storage::disk('local')->delete($storedPath);
-        $meeting->update(['audio_path' => null]);
     }
 }
