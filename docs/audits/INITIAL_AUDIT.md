@@ -187,6 +187,21 @@ Perubahan UI: pencarian model dipindah dari kotak pencarian terpisah di atas dro
 
 Verifikasi: test `test_connection_test_sends_the_full_stored_key` membuktikan server mengirim header `Authorization: Bearer <key utuh>`; uji manual browser membuktikan field kosong saat diklik lalu paste tersimpan utuh (`sk-or-v1-NEWKEY-abcd…stuv`), dan paste di belakang prefix ditolak HTTP 422.
 
+### Revisi 2026-10-20 — verifikasi konversi audio & perbaikan ambang inline
+
+**Pertanyaan:** apakah berkas WAV/format lain dikonversi ke MP3 64 kbps?
+
+**Jawaban terverifikasi: hanya berkas besar (> 24 MB).** Berkas ≤ 24 MB dikirim apa adanya (WAV tetap WAV).
+
+| Bukti | Hasil |
+|---|---|
+| WAV stereo 44,1 kHz 117,76 MiB → `AudioSegmenter::segment()` | 2 segmen: `seg_001.mp3` (4,59 MiB) + `seg_002.mp3` (0,76 MiB) |
+| `ffprobe` atas kedua segmen | `codec_name=mp3`, `bit_rate=64000`, `sample_rate=16000`, `channels=1` |
+| WAV 10,09 MiB (jalur inline) → body multipart ke `/audio/transcriptions` | Berisi magic `RIFF` (WAV asli), tanpa magic MP3 — tidak dikonversi |
+| Perintah ffmpeg di [AudioSegmenter](../../app/Services/AudioSegmenter.php) | `-c:a libmp3lame -b:a 64k -ac 1 -ar 16000` |
+
+**Bug ditemukan & diperbaiki:** ambang inline lama `24 * 1024 * 1024` = **25.165.824 byte** (24 MiB) justru **melebihi** limit unggah provider 25.000.000 byte. Berkas pada rentang 25.000.001–25.165.824 byte (≈ 162 KiB) dikirim apa adanya lalu ditolak provider dengan HTTP 413. Ambang diturunkan menjadi **24.000.000 byte** (desimal) dan dikunci test `AudioTranscriberTest::test_inline_threshold_is_below_provider_limit`.
+
 ### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
 
 Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memakai MySQL sungguhan (`mom_app_concurrency`), queue `database`, mock provider OpenAI-compatible yang mencatat jumlah panggilan STT, dan dua proses `queue:work` nyata.

@@ -15,12 +15,16 @@ class AudioTranscriber
     /**
      * Ambang ukuran berkas (dalam byte) untuk memilih jalur inline.
      *
-     * 24 MiB = 24 * 1024 * 1024 = 25.165.824 byte. Angka ini memakai satuan
-     * biner (MiB), bukan decimal (MB = 1.000.000 byte). Limit provider
-     * yang dinyatakan dalam "25 MB" bisa berarti 25.000.000 byte, sehingga
-     * batas ini tidak boleh diartikan sebagai jaminan aman.
+     * Nilainya 24.000.000 byte (24 MB desimal) — sengaja di bawah limit
+     * unggah provider 25 MB, sehingga berkas yang lolos jalur inline selalu
+     * muat di sisi provider. Badge lama 24 * 1024 * 1024 = 25.165.824 byte
+     * (24 MiB) ternyata melebihi 25.000.000 byte, sehingga berkas pada
+     * rentang 25.000.001–25.165.824 byte ditolak provider dengan HTTP 413.
+     *
+     * Berkas di atas ambang ini dipotong menjadi segmen MP3 64 kbps mono
+     * 16 kHz, sehingga aman terhadap limit byte provider.
      */
-    public const INLINE_MAX_BYTES = 24 * 1024 * 1024;
+    public const INLINE_MAX_BYTES = 24000000;
 
     public function transcribe(NineRouterClient $client, string $filePath, AiSetting $setting): string
     {

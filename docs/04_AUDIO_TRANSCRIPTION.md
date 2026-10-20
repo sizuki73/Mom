@@ -18,7 +18,7 @@ Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmente
 
 | Parameter | Nilai source |
 |---|---|
-| Ambang inline | `24 * 1024 * 1024` = **25.165.824 byte** |
+| Ambang inline | **24.000.000 byte** (24 MB desimal) — di bawah limit unggah provider 25 MB |
 | Syarat segmentasi | Ukuran file lebih besar dari ambang inline |
 | Panjang segment | 600 detik |
 | Format hasil | MP3, 64 kbps, mono, 16 kHz |
@@ -27,7 +27,11 @@ Sumber: [AudioTranscriber](../app/Services/AudioTranscriber.php), [AudioSegmente
 | Panggilan STT | Satu chunk per job `TranscribeMeetingChunk` |
 | Merge | Digabung oleh finalizer berdasarkan `chunk_index` naik |
 
-**Catatan satuan:** 24 MiB tidak otomatis lebih kecil dari limit provider yang mendefinisikan “25 MB” sebagai 25.000.000 byte. Konfirmasi limit byte dan overhead multipart sebelum menjamin semua file inline aman. Angka limit dan model provider tidak dijamin tetap oleh source aplikasi.
+**Berkas kecil (≤ 24 MB) dikirim apa adanya** — tanpa konversi. Jadi WAV tetap WAV, M4A tetap M4A, dan seterusnya, sesuai format aslinya. **Konversi ke MP3 64 kbps hanya terjadi pada berkas besar** (> 24 MB), yang dipecah menjadi segmen 600 detik.
+
+Bukti empiris (ffmpeg 9.0.1, 20 Oktober 2026): WAV stereo 44,1 kHz 117,76 MiB dipecah menjadi 2 segmen; `ffprobe` pada hasil segmen melaporkan `codec_name=mp3`, `bit_rate=64000`, `sample_rate=16000`, `channels=1`. Berkas kecil 10,09 MiB dikirim ke endpoint STT dengan header RIFF WAV apa adanya.
+
+**Catatan satuan:** ambang inline sengaja memakai satuan desimal (24.000.000 byte) agar selalu di bawah limit unggah provider 25.000.000 byte. Nilai lama 24 * 1024 * 1024 = 25.165.824 byte (24 MiB) justru **melebihi** limit provider, sehingga berkas pada rentang 25.000.001–25.165.824 byte sempat dikirim apa adanya dan ditolak provider dengan HTTP 413. Ambang ini kini dikunci oleh test `AudioTranscriberTest`.
 
 FFmpeg dijalankan dengan `proc_open`; stdout/stderr dialihkan ke file untuk menghindari pipe penuh. FFprobe dipakai untuk menghitung progress encoding. Bila durasi tidak terbaca, progress encoding granular dapat tidak tersedia; itu berbeda dari kegagalan STT.
 
