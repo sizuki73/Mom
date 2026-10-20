@@ -124,7 +124,7 @@ Gunakan token pada header `Authorization: Bearer <token>`. Daftar endpoint lengk
 ## Pengembangan dan pengujian
 
 ```sh
-php artisan test                 # suite (baseline 272 test / 1283 assertions + 3 concurrency, lihat catatan)
+php artisan test                 # suite (baseline 273 test / 1287 assertions + 7 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP
 node --check public/js/mom.js    # cek sintaks JS tanpa build

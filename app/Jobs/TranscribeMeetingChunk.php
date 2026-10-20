@@ -83,15 +83,24 @@ class TranscribeMeetingChunk implements ShouldQueue
             return;
         }
 
-        TranscriptionChunk::query()
-            ->where('id', $chunk->id)
-            ->update([
-                'status' => TranscriptionChunk::STATUS_SUCCEEDED,
-                'transcript' => $text,
-                'error_message' => null,
-                'claimed_at' => null,
-                'finished_at' => now(),
-            ]);
+        try {
+            TranscriptionChunk::query()
+                ->where('id', $chunk->id)
+                ->update([
+                    'status' => TranscriptionChunk::STATUS_SUCCEEDED,
+                    'transcript' => $text,
+                    'error_message' => null,
+                    'claimed_at' => null,
+                    'finished_at' => now(),
+                ]);
+        } catch (Throwable $e) {
+            // Penyimpanan hasil gagal: lepas klaim agar chunk dapat dicoba
+            // ulang. Bila pelepasan klaim juga gagal, chunk akan dipulihkan
+            // oleh perintah recovery.
+            $this->releaseClaim($chunk);
+
+            throw $e;
+        }
 
         TranscriptionRun::query()
             ->where('run_id', $run->run_id)

@@ -15,6 +15,7 @@ use App\Services\AudioSegmenter;
 use App\Services\AudioTranscriber;
 use App\Services\ChunkPlanner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -376,6 +377,53 @@ class ChunkedTranscriptionTest extends TestCase
 
         $this->assertSame(TranscriptionChunk::STATUS_FAILED, $chunk->status);
         $this->assertStringContainsString('HTTP 401', (string) $chunk->error_message);
+    }
+
+    public function test_persist_failure_releases_chunk_claim(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+
+        $user = $this->userWithAiConfig();
+        $meeting = $this->meetingWithLargeAudio($user);
+        $run = $this->planRun($meeting, 1);
+
+        Http::fake(['*/audio/transcriptions' => Http::response(['text' => 'Teks'])]);
+
+        $chunk = TranscriptionChunk::where('run_id', $run->run_id)->firstOrFail();
+
+        // Penyimpanan hasil chunk ke database gagal (trigger SQLite).
+        DB::unprepared(<<<'SQL'
+            CREATE TRIGGER chunk_persist_boom BEFORE UPDATE ON meeting_transcription_chunks
+            WHEN NEW.status = 'succeeded'
+            BEGIN
+                SELECT RAISE(FAIL, 'koneksi database terputus');
+            END
+            SQL);
+
+        try {
+            $thrown = null;
+
+            try {
+                (new TranscribeMeetingChunk($run->run_id, 1))->handle();
+            } catch (\Throwable $e) {
+                $thrown = $e;
+            }
+
+            $this->assertNotNull($thrown, 'Kegagalan persist harus dilempar agar job diulang.');
+
+            $chunk->refresh();
+
+            $this->assertNotSame(TranscriptionChunk::STATUS_SUCCEEDED, $chunk->status);
+            $this->assertSame(
+                TranscriptionChunk::STATUS_PENDING,
+                $chunk->status,
+                'Klaim harus dilepas agar chunk dapat dicoba ulang.',
+            );
+            $this->assertNull($chunk->transcript);
+        } finally {
+            DB::unprepared('DROP TRIGGER IF EXISTS chunk_persist_boom');
+        }
     }
 
     public function test_late_chunk_progress_does_not_downgrade_finished_meeting(): void

@@ -128,4 +128,17 @@ Hasil aktual: **lulus** — 3 test, 30 assertion, hijau 4× berturut-turut; bug 
 - [ADR 0003 — Retry chunk gagal](0003-retry-chunk-gagal-dan-kontrak-resume.md) — recovery manual.
 - [ADR 0004 — Kebijakan retry](0004-klasifikasi-error-dan-kebijakan-retry.md) — risiko duplikasi biaya.
 - [Initial Audit](../audits/INITIAL_AUDIT.md) — bukti eksekusi.
-- Tindak lanjut: (a) kegagalan persist di tengah (storage penuh / koneksi DB terputus) masih belum diuji; (b) skenario multi-host dengan filesystem bersama; (c) CI dengan dua worker di engine MySQL.
+- Tindak lanjut: (a) skenario multi-host dengan filesystem bersama; (b) CI dengan dua worker di engine MySQL; (c) kegagalan storage (disk penuh) saat menyimpan artefak chunk — belum terverifikasi karena sulit disimulasikan lintas platform.
+
+### Verifikasi kegagalan persist (tambahan 2026-10-20)
+
+Testsuite `tests/Concurrency/PersistFailureTest` menambah empat skenario dengan trigger MySQL sebagai simulasi kegagalan write:
+
+| Skenario | Perilaku yang disyaratkan |
+|---|---|
+| Penyimpanan hasil chunk ke DB gagal | Exception dilempar; chunk bukan `succeeded`; transkrip null; klaim dilepas ke `pending`; meeting bukan `done`/`draft` |
+| Pemulihan setelah trigger dilepas | Chunk yang sama berhasil diproses ulang; transkrip tersimpan; meeting `draft` |
+| Penyimpanan transcript meeting gagal | Transaksi rollback; transcript tidak tertulis sebagian; run bukan `succeeded`; finalizer diulang menulis utuh sekali |
+| Berkas chunk hilang | Chunk `failed` dengan pesan jelas |
+
+**Bug kedua yang ditemukan:** bila penyimpanan hasil chunk ke database gagal, klaim chunk tidak dilepas sehingga chunk tertinggal di `processing` dan setiap retry ditolak klaim atomiknya — run menggantung tanpa batas. Perbaikan: kegagalan persist melepas klaim sebelum exception dilempar.

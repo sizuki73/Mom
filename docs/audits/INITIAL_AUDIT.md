@@ -152,3 +152,16 @@ Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memaka
 **Bug nyata yang ditemukan dan diperbaiki:** `TranscribeMeetingChunk::updateProgress()` dapat menimpa status terminal meeting. Bila finalizer sudah menulis `draft` sementara satu chunk lain selesai belakangan, progres susulan mengembalikan status ke `transcribing` — meeting menggantung meski transkrip sudah utuh. Perbaikan: pembaruan progres hanya berlaku saat status masih `queued`/`transcribing`. Regression test ada di `ChunkedTranscriptionTest::test_late_chunk_progress_does_not_downgrade_finished_meeting` (diverifikasi gagal tanpa perbaikan).
 
 Catatan operasional: di Windows, `proc_open` dengan perintah string berjalan lewat `cmd.exe`, sehingga `proc_terminate` mematikan cmd.exe dan meninggalkan `php.exe` yatim. Test memakai bentuk array perintah plus `taskkill /T`. Selain itu, job yang di-reserve worker yang mati tetap ada di tabel `jobs` sampai `retry_after` lapse; itu perilaku Laravel yang disengaja dan bukan pekerjaan tertunda.
+
+### Revisi 2026-10-20 — verifikasi kegagalan persist
+
+Testsuite `tests/Concurrency/PersistFailureTest` (4 test) memakai trigger MySQL untuk menyimulasikan kegagalan write secara deterministik.
+
+| Skenario | Hasil |
+|---|---|
+| Penyimpanan hasil chunk ke DB gagal | Exception dilempar (agar queue mengulang), chunk **tidak** berstatus `succeeded`, transkrip null, klaim dilepas kembali ke `pending`, meeting tidak menjadi `done`/`draft` |
+| Pemulihan setelah kegagalan diperbaiki | Chunk yang sama diproses ulang → `succeeded`, transkrip tersimpan, meeting `draft`, transcript sama dengan transkrip chunk |
+| Penyimpanan transcript meeting gagal | Transaksi rollback → transcript **tidak** tertulis sebagian, run tidak `succeeded`; finalizer diulang → transcript tertulis utuh sekali |
+| Berkas chunk hilang | Chunk `failed` dengan pesan "Berkas bagian audio tidak ditemukan" |
+
+**Bug nyata yang ditemukan dan diperbaiki:** bila penyimpanan hasil chunk ke database gagal, klaim chunk tidak dilepas. Chunk tertinggal di status `processing`, sehingga setiap retry job berikutnya ditolak oleh klaim atomik (hanya `pending` yang boleh diklaim) dan pekerjaannya tidak pernah berjalan — run menggantung tanpa batas. Perbaikan: kegagalan persist melepas klaim (`processing` → `pending`) sebelum exception dilempar, sehingga job dapat dicoba ulang.

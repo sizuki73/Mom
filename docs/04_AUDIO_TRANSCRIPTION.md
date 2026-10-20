@@ -145,7 +145,7 @@ php artisan queue:work database --queue=generate --tries=2 --timeout=7200
 
 Klasifikasi status ada di [ProviderErrorClassifier](../app/Services/ProviderErrorClassifier.php); keputusannya di [ADR 0004](adr/0004-klasifikasi-error-dan-kebijakan-retry.md).
 
-Pada jalur chunk, kegagalan transient melepas klaim chunk (kembali ke `pending`) lalu error dilempar agar queue mencoba ulang **chunk itu saja**. Chunk `succeeded` tidak pernah diproses ulang. Error permanen menandai chunk `failed`; chunk lain yang sedang berjalan tetap boleh selesai.
+Pada jalur chunk, kegagalan transient melepas klaim chunk (kembali ke `pending`) lalu error dilempar agar queue mencoba ulang **chunk itu saja**. Chunk `succeeded` tidak pernah diproses ulang. Kegagalan *persist* (database tidak dapat menyimpan hasil chunk) juga melepas klaim sebelum error dilempar, sehingga chunk tidak menggantung di status `processing` dan tetap dapat dicoba ulang. Error permanen menandai chunk `failed`; chunk lain yang sedang berjalan tetap boleh selesai.
 
 Batas percobaan per job adalah 3, dengan backoff 10, 30, dan 60 detik. Pada jalur chunk, kolom `attempts` menghitung klaim (otomatis maupun manual) dan dibatasi 3 sesuai [ADR 0003](adr/0003-retry-chunk-gagal-dan-kontrak-resume.md).
 
