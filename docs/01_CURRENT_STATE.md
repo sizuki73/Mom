@@ -28,9 +28,10 @@ Sumber dependency: [composer.json](../composer.json), [composer.lock](../compose
 - STT langsung untuk file kecil dan pemrosesan per chunk dengan manifest persisten untuk file besar.
 - Generasi MoM lewat chat streaming; UI mengambil progress/hasil parsial lewat polling.
 - Ringkasan cepat sinkron, PDF/Markdown, clipboard, cetak, serta bantuan berbagi WhatsApp/email di browser.
-- Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user. Kolom API key menampilkan 4 digit awal key yang tersimpan; key tidak pernah hilang saat provider diganti.
+- Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user. Kolom API key menampilkan 20 digit awal key yang tersimpan (key yang lebih pendek dari 20 karakter tidak menampilkan prefix agar key utuh tidak bocor); key tidak pernah hilang saat provider diganti.
 - Pencarian model chat dan STT pada modal Pengaturan AI (saring daftar model, jumlah hasil cocok ditampilkan).
 - OpenRouter STT: discovery berbasis output modality dan uji transkripsi mini.
+- Audio asli dipertahankan setelah transkripsi sukses; pemutar audio di panel dokumen memutar rekaman, dan segmen transkrip bertimestamp disorot mengikuti posisi playback.
 
 Rincian route, batas fitur, serta test pemilik: [Feature Map](08_FEATURE_MAP.md).
 

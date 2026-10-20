@@ -23,8 +23,8 @@ class ApiKeyPersistenceTest extends TestCase
 
         $setting = AiSetting::forUser($user);
 
-        $this->assertSame('sk-test-1234ABCD', $setting->api_key);
-        $this->assertSame('sk-test-1234ABCD', $setting->stt_api_key);
+        $this->assertSame('sk-or-v1-abcdefghijklmnopqrstuvwxyz', $setting->api_key);
+        $this->assertSame('sk-or-v1-abcdefghijklmnopqrstuvwxyz', $setting->stt_api_key);
         $this->assertSame('groq', $setting->provider_chat);
     }
 
@@ -40,8 +40,8 @@ class ApiKeyPersistenceTest extends TestCase
 
         $setting = AiSetting::forUser($user);
 
-        $this->assertSame('sk-test-1234ABCD', $setting->api_key);
-        $this->assertSame('sk-test-1234ABCD', $setting->stt_api_key);
+        $this->assertSame('sk-or-v1-abcdefghijklmnopqrstuvwxyz', $setting->api_key);
+        $this->assertSame('sk-or-v1-abcdefghijklmnopqrstuvwxyz', $setting->stt_api_key);
     }
 
     public function test_new_key_replaces_saved_key(): void
@@ -55,7 +55,7 @@ class ApiKeyPersistenceTest extends TestCase
         $this->assertSame('sk-baru-9999WXYZ', AiSetting::forUser($user)->api_key);
     }
 
-    public function test_payload_exposes_four_digit_prefix(): void
+    public function test_payload_exposes_twenty_digit_prefix_for_long_key(): void
     {
         $user = $this->userWithKeys();
 
@@ -63,9 +63,32 @@ class ApiKeyPersistenceTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.has_key', true)
-            ->assertJsonPath('data.api_key_prefix', 'sk-t')
+            ->assertJsonPath('data.api_key_prefix', 'sk-or-v1-abcdefghijk')
             ->assertJsonPath('data.stt_has_key', true)
-            ->assertJsonPath('data.stt_api_key_prefix', 'sk-t');
+            ->assertJsonPath('data.stt_api_key_prefix', 'sk-or-v1-abcdefghijk');
+    }
+
+    public function test_short_key_has_no_prefix_so_full_key_is_never_exposed(): void
+    {
+        $user = User::factory()->create();
+
+        AiSetting::forUser($user)->update([
+            'api_key' => 'sk-pendek',
+            'stt_api_key' => 'sk-pendek',
+        ]);
+
+        $response = $this->actingAs($user)->getJson('/settings');
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_key', true)
+            ->assertJsonPath('data.api_key_prefix', null)
+            ->assertJsonPath('data.stt_api_key_prefix', null);
+
+        $this->assertStringNotContainsString(
+            'sk-pendek',
+            $response->getContent(),
+            'Key yang lebih pendek dari 20 karakter tidak boleh terekspos.',
+        );
     }
 
     public function test_payload_prefix_is_null_without_key(): void
@@ -81,18 +104,24 @@ class ApiKeyPersistenceTest extends TestCase
             ->assertJsonPath('data.stt_api_key_prefix', null);
     }
 
-    public function test_prefix_helper_masks_short_keys(): void
+    public function test_prefix_helper_shows_up_to_twenty_characters(): void
     {
         $setting = new AiSetting;
-
-        $setting->api_key = 'sk-';
-        $this->assertSame('sk-', $setting->keyPrefix());
 
         $setting->api_key = null;
         $this->assertNull($setting->keyPrefix());
 
+        // Key pendek tidak boleh diberi prefix: 20 karakter = seluruh key.
+        $setting->api_key = 'sk-pendek';
+        $this->assertNull($setting->keyPrefix());
+
         $setting->stt_api_key = 'abcd';
-        $this->assertSame('abcd', $setting->sttKeyPrefix());
+        $this->assertNull($setting->sttKeyPrefix());
+
+        // Key panjang dipotong 20 karakter.
+        $setting->api_key = 'sk-or-v1-1234567890abcdefghij-KLMNOP';
+        $this->assertSame('sk-or-v1-1234567890a', $setting->keyPrefix());
+        $this->assertSame(20, strlen((string) $setting->keyPrefix()));
     }
 
     private function userWithKeys(): User
@@ -102,11 +131,11 @@ class ApiKeyPersistenceTest extends TestCase
         AiSetting::forUser($user)->update([
             'provider_chat' => 'openrouter',
             'base_url' => 'https://openrouter.ai/api/v1',
-            'api_key' => 'sk-test-1234ABCD',
+            'api_key' => 'sk-or-v1-abcdefghijklmnopqrstuvwxyz',
             'chat_model' => 'deepseek/deepseek-chat',
             'provider_stt' => 'openrouter',
             'stt_base_url' => 'https://openrouter.ai/api/v1',
-            'stt_api_key' => 'sk-test-1234ABCD',
+            'stt_api_key' => 'sk-or-v1-abcdefghijklmnopqrstuvwxyz',
             'stt_model' => 'openai/whisper-1',
         ]);
 

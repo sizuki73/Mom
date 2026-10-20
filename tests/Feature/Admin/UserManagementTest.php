@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Meeting;
+use App\Models\TranscriptionRun;
 use App\Models\User;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class UserManagementTest extends TestCase
@@ -21,6 +24,58 @@ class UserManagementTest extends TestCase
         $this->actingAs($admin);
 
         return $admin;
+    }
+
+    public function test_deleting_user_removes_owned_files(): void
+    {
+        Storage::fake('local');
+
+        $admin = $this->actingAsAdmin();
+        $owner = User::factory()->create();
+
+        $meeting = Meeting::factory()->for($owner)->create([
+            'audio_path' => 'uploads/meetings/punya-user.mp3',
+            'pdf_path' => 'pdfs/mom-user.pdf',
+        ]);
+
+        Storage::disk('local')->put('uploads/meetings/punya-user.mp3', 'audio');
+        Storage::disk('local')->put('pdfs/mom-user.pdf', '%PDF');
+        Storage::disk('local')->put('chunks/run-user/seg_001.mp3', 'seg');
+
+        TranscriptionRun::create([
+            'run_id' => 'run-user',
+            'meeting_id' => $meeting->id,
+            'status' => TranscriptionRun::STATUS_FAILED,
+            'follow_up' => 'none',
+            'total_chunks' => 1,
+        ]);
+
+        $this->actingAs($admin)->delete("/admin/users/{$owner->id}")->assertRedirect('/admin/users');
+
+        $this->assertDatabaseMissing('users', ['id' => $owner->id]);
+        Storage::disk('local')->assertMissing('uploads/meetings/punya-user.mp3');
+        Storage::disk('local')->assertMissing('pdfs/mom-user.pdf');
+        Storage::disk('local')->assertMissing('chunks/run-user');
+    }
+
+    public function test_deleting_user_does_not_remove_other_users_files(): void
+    {
+        Storage::fake('local');
+
+        $admin = $this->actingAsAdmin();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+
+        $meeting = Meeting::factory()->for($other)->create([
+            'audio_path' => 'uploads/meetings/user-lain.mp3',
+        ]);
+
+        Storage::disk('local')->put('uploads/meetings/user-lain.mp3', 'audio');
+
+        $this->actingAs($admin)->delete("/admin/users/{$owner->id}")->assertRedirect('/admin/users');
+
+        Storage::disk('local')->assertExists('uploads/meetings/user-lain.mp3');
+        $this->assertDatabaseHas('meetings', ['id' => $meeting->id]);
     }
 
     public function test_admin_can_create_user(): void

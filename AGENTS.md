@@ -34,7 +34,7 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 292 test / 1352 assertions (+7 concurrency, lihat catatan)
+php artisan test                 # suite; baseline 298 test / 1385 assertions (+7 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
@@ -67,7 +67,7 @@ Catatan operasi penting:
 - **Bahasa UI**: teks yang dilihat pengguna dalam Bahasa Indonesia; kode/komentar mengikuti gaya sekitar.
 - **Database**: migration additive dan deploy-safe. Jangan mengedit migration yang sudah dijalankan. Pertahankan kompatibilitas kolom lama (`meetings.transcript`, `meetings.markdown`, status enum) sampai ada rencana migrasi teruji.
 - **Kompatibilitas**: perubahan perilaku harus mempertahankan caller web/API yang ada atau memperbarui keduanya beserta test.
-- **Keamanan**: jangan pernah membaca, menyalin, atau meng-commit `.env`, `docs/credential.md`, key provider, token, atau dump database. Key AI disimpan terenkripsi dan dimasker; jangan menambah logging isi transcript/secret.
+- **Keamanan**: jangan pernah membaca, menyalin, atau meng-commit `.env`, `docs/credential.md`, key provider, token, atau dump database. Key AI disimpan terenkripsi dan dimasker; jangan menambah logging isi transcript/secret. Prefix API key yang dikirim ke klien dibatasi 20 karakter dan hanya bila key lebih panjang dari itu — key utuh tidak boleh pernah keluar di respons.
 - **SSRF**: Base URL provider divalidasi (`BaseUrlValidator`) saat disimpan dan saat dipakai. Alamat privat/metadata ditolak; `localhost`/`127.0.0.1` diizinkan untuk router lokal. Jangan menambah jalur HTTP baru yang melewati validasi ini.
 - **Akses data**: periksa ownership/admin sebelum operasi meeting. Jangan menambah endpoint yang melewati `Meeting::isVisibleTo()`.
 - **Test**: setiap bugfix/fitur menyertakan test yang relevan. Sebutkan test yang tidak dijalankan; jangan mengklaim E2E/queue/keamanan tanpa bukti.

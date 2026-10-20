@@ -26,6 +26,9 @@ use Illuminate\Support\Facades\DB;
 #[Hidden(['api_key', 'stt_api_key'])]
 class AiSetting extends Model
 {
+    /** Panjang prefix API key yang ditampilkan di kolom input. */
+    public const int PREFIX_LENGTH = 20;
+
     public const string DEFAULT_BASE_URL = 'http://localhost:20128/v1';
 
     /**
@@ -97,9 +100,11 @@ class AiSetting extends Model
     }
 
     /**
-     * Empat karakter pertama API key chat, ditampilkan di kolom input.
+     * Prefix API key chat yang ditampilkan di kolom input.
      *
-     * Bukan secret utuh; hanya petunjuk bahwa key sudah tersimpan.
+     * Hanya 20 karakter pertama, dan hanya bila key lebih panjang dari 20
+     * karakter. Key yang lebih pendek tidak menampilkan prefix sama sekali,
+     * sebab 20 karakter itu sudah merupakan seluruh key.
      */
     public function keyPrefix(): ?string
     {
@@ -107,7 +112,7 @@ class AiSetting extends Model
     }
 
     /**
-     * Empat karakter pertama API key slot audio, ditampilkan di kolom input.
+     * Prefix API key slot audio yang ditampilkan di kolom input.
      */
     public function sttKeyPrefix(): ?string
     {
@@ -124,7 +129,11 @@ class AiSetting extends Model
     }
 
     /**
-     * Empat karakter pertama key; null bila key belum tersimpan.
+     * Prefix key yang ditampilkan: 20 karakter pertama.
+     *
+     * Key yang lebih pendek dari 20 karakter tidak diberi prefix, karena
+     * prefix sebesar itu sama dengan membocorkan seluruh key. Key pendek
+     * ditampilkan lewat bentuk masked (`sk-…ABCD`) seperti sebelumnya.
      */
     private static function prefixOf(?string $key): ?string
     {
@@ -132,7 +141,11 @@ class AiSetting extends Model
             return null;
         }
 
-        return substr($key, 0, 4);
+        if (strlen($key) <= self::PREFIX_LENGTH) {
+            return null;
+        }
+
+        return substr($key, 0, self::PREFIX_LENGTH);
     }
 
     /**

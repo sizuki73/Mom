@@ -13,6 +13,8 @@ let submittedTranscript = null;  // transkrip yang dikirim saat generate (patoka
 let controller = null;
 let rawMarkdown = "";
 let namaFile = "MoM";
+let transcriptSegments = [];      // segmen transkrip bertimestamp (isi meeting aktif)
+let activeSegmentIndex = -1;     // indeks segmen yang sedang disorot
 
 const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
 const POLL_MS = 1500;             // interval polling status (brief: 1500 ms)
@@ -410,11 +412,11 @@ function applyServerSettings(data) {
 }
 
 /**
- * Kolom API key: menampilkan 4 digit awal key yang tersimpan, atau meminta
+ * Kolom API key: menampilkan 20 digit awal key yang tersimpan, atau meminta
  * input bila belum ada key.
  *
- * Kolom bertipe "text" selama isinya hanya 4 digit awal (aman ditampilkan),
- * dan berubah menjadi "password" begitu pengguna menyunting isinya.
+ * Kolom bertipe "text" selama isinya hanya prefix yang ditampilkan (aman
+ * ditampilkan), dan berubah menjadi "password" begitu pengguna menyuntingnya.
  */
 function applyKeyField(input, hasKey, prefix) {
   const saved = hasKey && prefix ? prefix : '';
@@ -423,8 +425,8 @@ function applyKeyField(input, hasKey, prefix) {
   input.type = saved ? 'text' : 'password';
   input.dataset.savedPrefix = saved;
   input.dataset.dirty = '0';
-  input.placeholder = hasKey
-    ? '4 digit awal: ' + saved
+  input.placeholder = saved
+    ? '20 digit awal: ' + saved
     : 'Silahkan input API Key';
 
   const hint = input.id === 'apiKeySetting'
@@ -434,13 +436,13 @@ function applyKeyField(input, hasKey, prefix) {
   if (hint) {
     hint.style.display = 'block';
     hint.textContent = hasKey
-      ? 'API key tersimpan. Kolom menampilkan 4 digit awal — biarkan untuk mempertahankan key yang ada.'
+      ? 'API key tersimpan. Kolom menampilkan 20 digit awal — biarkan untuk mempertahankan key yang ada.'
       : 'Silahkan input API Key.';
   }
 }
 
 /**
- * Key dianggap tersimpan bila isinya masih sama dengan 4 digit awal yang
+ * Key dianggap tersimpan bila isinya masih sama dengan prefix yang
  * ditampilkan. Nilai yang tidak lagi sama berarti pengguna menyunting key.
  */
 function keyFieldValue(input) {
@@ -887,6 +889,13 @@ async function init() {
   bindModelSearch(settingsEls.chatModel);
   bindModelSearch(settingsEls.sttModel);
 
+  // Sorotan segmen transkrip mengikuti posisi playback.
+  const audioPlayer = document.getElementById('audioPlayer');
+
+  if (audioPlayer) {
+    audioPlayer.addEventListener('timeupdate', syncSegmentWithPlayback);
+  }
+
   // Status awal sampai probe backend selesai: generate disabled + notice default.
   els.generateBtn.disabled = true;
   settingsEls.connDot.className = 'dot pending';
@@ -1318,7 +1327,11 @@ async function pollTick() {
 
   if (Date.now() - run.startedAt > maxMs) {
     endRun(run, 'Waktu proses habis', 'dot');
-    setNotice('Proses berlangsung terlalu lama. Periksa worker queue lalu coba lagi.', 'warn');
+    setNotice(
+      'Pemantauan di browser dihentikan, tetapi worker masih bisa menyelesaikan proses di server. '
+      + 'Periksa worker queue, lalu buka kembali riwayat meeting ini untuk melihat hasilnya.',
+      'warn',
+    );
     return;
   }
 
@@ -1794,6 +1807,186 @@ async function showAudioPlayer(meetingId) {
     hint.style.display = 'none';
     hint.textContent = '';
   }
+
+  loadSegments(meetingId);
+}
+
+/**
+ * Muat segmen transkrip bertimestamp dan render sebagai daftar yang bisa
+ * diklik untuk melompat ke posisi audio.
+ */
+async function loadSegments(meetingId) {
+  const list = document.getElementById('segmentList');
+
+  if (!list) {
+    return;
+  }
+
+  list.innerHTML = '';
+  transcriptSegments = [];
+  activeSegmentIndex = -1;
+
+  try {
+    const res = await fetch('/mom/' + meetingId + '/segments', { headers: { 'Accept': 'application/json' } });
+
+    if (!res.ok) {
+      return;
+    }
+
+    const data = await res.json();
+    const segments = (data.data && data.data.segments) || [];
+
+    if (!segments.length) {
+      return;
+    }
+
+    transcriptSegments = segments;
+    renderSegments();
+  } catch (e) {
+    // Segmen bersifat opsional; kegagalan pemuatan tidak mengganggu playback.
+  }
+}
+
+/**
+ * Daftar segmen transkrip; segmen aktif disorot mengikuti posisi playback.
+ */
+function renderSegments() {
+  const list = document.getElementById('segmentList');
+
+  if (!list) {
+    return;
+  }
+
+  list.innerHTML = '';
+
+  transcriptSegments.forEach((segment, index) => {
+    const row = document.createElement('div');
+    row.className = 'segment-row';
+    row.dataset.index = String(index);
+    row.setAttribute('role', 'button');
+    row.setAttribute('tabindex', '0');
+    row.style.cssText = 'display:flex; gap:10px; padding:6px 10px; cursor:pointer; border-left:3px solid transparent; font-size:0.82rem;';
+
+    const time = document.createElement('span');
+    time.style.cssText = 'font-family:var(--font-mono); font-size:0.72rem; color:var(--ink-faint); white-space:nowrap; min-width:64px;';
+    time.textContent = formatTimestamp(segment.start_ms);
+
+    const text = document.createElement('span');
+    text.style.cssText = 'color:var(--ink-soft);';
+    text.textContent = segment.text;
+
+    row.appendChild(time);
+    row.appendChild(text);
+
+    row.addEventListener('click', () => seekToSegment(index));
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        seekToSegment(index);
+      }
+    });
+
+    list.appendChild(row);
+  });
+}
+
+/**
+ * Format milidetik menjadi mm:ss (atau hh:mm:ss bila lebih dari satu jam).
+ */
+function formatTimestamp(ms) {
+  if (ms === null || ms === undefined) {
+    return '--:--';
+  }
+
+  const total = Math.floor(ms / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+
+  const pad = (n) => String(n).padStart(2, '0');
+
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+/**
+ * Lompat ke awal segmen terpilih.
+ */
+function seekToSegment(index) {
+  const player = document.getElementById('audioPlayer');
+  const segment = transcriptSegments[index];
+
+  if (!player || !segment || segment.start_ms === null) {
+    return;
+  }
+
+  player.currentTime = segment.start_ms / 1000;
+  highlightSegment(index);
+}
+
+/**
+ * Sorot segmen sesuai posisi audio saat ini.
+ */
+function highlightSegment(index) {
+  if (index === activeSegmentIndex) {
+    return;
+  }
+
+  activeSegmentIndex = index;
+
+  const list = document.getElementById('segmentList');
+
+  if (!list) {
+    return;
+  }
+
+  Array.from(list.children).forEach((row, i) => {
+    const active = i === index;
+    row.style.borderLeftColor = active ? 'var(--green)' : 'transparent';
+    row.style.background = active ? 'var(--green-wash)' : 'transparent';
+    row.style.color = 'var(--ink)';
+
+    const text = row.querySelector('span:last-child');
+
+    if (text) {
+      text.style.color = active ? 'var(--ink)' : 'var(--ink-soft)';
+    }
+  });
+}
+
+/**
+ * Temukan segmen aktif berdasarkan waktu playback.
+ */
+function syncSegmentWithPlayback() {
+  if (!transcriptSegments.length) {
+    return;
+  }
+
+  const player = document.getElementById('audioPlayer');
+
+  if (!player) {
+    return;
+  }
+
+  const now = player.currentTime * 1000;
+  let found = -1;
+
+  for (let i = 0; i < transcriptSegments.length; i++) {
+    const start = transcriptSegments[i].start_ms;
+
+    if (start === null || start === undefined) {
+      continue;
+    }
+
+    if (now >= start) {
+      found = i;
+    }
+  }
+
+  if (found !== -1 && found !== activeSegmentIndex) {
+    highlightSegment(found);
+  }
 }
 
 async function openHistory() {
@@ -1938,6 +2131,11 @@ function resetForm() {
 
   if (audioBox) audioBox.style.display = 'none';
   if (audioPlayer) audioPlayer.removeAttribute('src');
+  transcriptSegments = [];
+  activeSegmentIndex = -1;
+  const segmentList = document.getElementById('segmentList');
+
+  if (segmentList) segmentList.innerHTML = '';
 
   if (els.generateBtn.disabled) setNotice('Fitur AI belum dikonfigurasi…', 'warn');
   els.nama.focus();

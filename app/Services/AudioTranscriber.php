@@ -12,7 +12,14 @@ use App\Models\AiSetting;
  */
 class AudioTranscriber
 {
-    /** Ambang byte: di atas ini audio dipecah agar aman dari limit STT 25 MB. */
+    /**
+     * Ambang ukuran berkas (dalam byte) untuk memilih jalur inline.
+     *
+     * 24 MiB = 24 * 1024 * 1024 = 25.165.824 byte. Angka ini memakai satuan
+     * biner (MiB), bukan decimal (MB = 1.000.000 byte). Limit provider
+     * yang dinyatakan dalam "25 MB" bisa berarti 25.000.000 byte, sehingga
+     * batas ini tidak boleh diartikan sebagai jaminan aman.
+     */
     public const INLINE_MAX_BYTES = 24 * 1024 * 1024;
 
     public function transcribe(NineRouterClient $client, string $filePath, AiSetting $setting): string

@@ -115,12 +115,12 @@ Upload pengganti menghapus path audio lama. Penghapusan user memakai cascade dat
 | Client STT multipart biasa | 120 detik per request |
 | Client STT Gemini | 1800 detik per request |
 | Uji provider/settings | 10 detik per request |
-| Database queue retry_after | `DB_QUEUE_RETRY_AFTER`, fallback source **90 detik** |
+| Database queue retry_after | `DB_QUEUE_RETRY_AFTER`, fallback source **7300 detik** (database, beanstalkd, redis) |
 | UI polling | Batas umum 10 menit; audio 60 menit; berhenti polling bukan pembatalan job |
 
 Laravel `Worker::timeoutForJob()` mendahulukan timeout pada job, lalu memakai opsi worker sebagai fallback. Jadi `--timeout=1800` tidak otomatis membatasi job ber-timeout 7200 menjadi 1800. Enforcement timeout berbasis signal bergantung PCNTL; native Windows tidak boleh dianggap setara worker Linux.
 
-`retry_after` adalah lease/reservation queue, bukan timeout HTTP atau jeda retry. Ia harus lebih besar dari waktu eksekusi maksimum efektif dengan margin agar job yang masih berjalan tidak diambil worker lain. Untuk timeout job 7200, gunakan **7300 detik sebagai baseline konfigurasi**, lalu validasi external process limits dan kapasitas deployment.
+`retry_after` adalah lease/reservation queue, bukan timeout HTTP atau jeda retry. Ia harus lebih besar dari waktu eksekusi maksimum efektif dengan margin agar job yang masih berjalan tidak diambil worker lain. Untuk timeout job 7200, fallback konfigurasi adalah **7300 detik** (lihat [queue.php](../config/queue.php)); `dev.bat` dan `.env` development memakai nilai yang sama. Nilai runtime produksi tetap perlu diverifikasi terpisah.
 
 Jalankan dua proses terpisah:
 
@@ -156,7 +156,7 @@ Batas percobaan per job adalah 3, dengan backoff 10, 30, dan 60 detik. Pada jalu
 3. **Audio besar gagal sebelum job:** cek upload PHP/web server, MIME, ruang disk, dan writable private storage.
 4. **Segmentasi gagal:** pastikan FFmpeg/FFprobe tersedia di PATH milik worker, `proc_open` diperbolehkan, serta codec tersedia.
 5. **HTTP 401/429/5xx:** periksa slot/provider/model dan kategori error; jangan menganggap tries job sudah menangani rate limit.
-6. **UI berhenti tetapi job masih aktif:** cek status persisted dan worker; tidak ada route cancel saat ini. Mengulangi klik dapat menambah pekerjaan.
+6. **UI berhenti tetapi job masih aktif:** cek status persisted dan worker; tidak ada route cancel saat ini. Mengulangi klik dapat menambah pekerjaan. Saat pemantauan browser berhenti (10/60 menit), pesan peringatan menjelaskan bahwa worker masih dapat menyelesaikan proses di server.
 7. **Chunk menggantung di `processing`:** jalankan `php artisan mom:recover-transcriptions` untuk mengembalikan klaim lama ke `pending` dan menjadwalkannya ulang.
 
 Tes terkait: [AudioSegmenterTest](../tests/Unit/AudioSegmenterTest.php), [AudioTranscriberTest](../tests/Unit/AudioTranscriberTest.php), [JobQueueRoutingTest](../tests/Unit/JobQueueRoutingTest.php), [HandlesMeetingFailuresTest](../tests/Unit/HandlesMeetingFailuresTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php), [ChunkedTranscriptionTest](../tests/Feature/Meeting/ChunkedTranscriptionTest.php).

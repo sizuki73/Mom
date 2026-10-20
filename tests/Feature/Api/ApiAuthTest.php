@@ -82,6 +82,26 @@ class ApiAuthTest extends TestCase
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
+    public function test_login_is_rate_limited(): void
+    {
+        User::factory()->create(['email' => 'budi@local.test']);
+
+        // Rate limit: 6 percobaan per menit, percobaan ke-7 ditolak.
+        for ($attempt = 1; $attempt <= 6; $attempt++) {
+            $this->postJson('/api/v1/auth/login', [
+                'email' => 'budi@local.test',
+                'password' => 'salah-sandi',
+            ])->assertUnauthorized();
+        }
+
+        $response = $this->postJson('/api/v1/auth/login', [
+            'email' => 'budi@local.test',
+            'password' => 'salah-sandi',
+        ]);
+
+        $response->assertStatus(429);
+    }
+
     public function test_me_requires_token(): void
     {
         $this->getJson('/api/v1/auth/me')

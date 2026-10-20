@@ -104,7 +104,7 @@ trait HandlesMeetingFailures
         }
 
         if (str_contains(strtolower($e->getMessage()), 'timed out')) {
-            return 'Proses melebihi batas waktu 1 jam — audio mungkin terlalu panjang, potong file lalu coba lagi.';
+            return 'Proses melebihi batas waktu 2 jam — audio mungkin terlalu panjang, potong file lalu coba lagi.';
         }
 
         if ($e instanceof NineRouterException) {

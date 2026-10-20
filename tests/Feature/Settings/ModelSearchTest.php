@@ -43,6 +43,27 @@ class ModelSearchTest extends TestCase
         $this->assertStringContainsString('modelCatalog', $js);
     }
 
+    public function test_javascript_implements_segment_highlight(): void
+    {
+        $js = (string) file_get_contents(base_path('public/js/mom.js'));
+
+        $this->assertStringContainsString('function loadSegments(', $js);
+        $this->assertStringContainsString('function renderSegments(', $js);
+        $this->assertStringContainsString('function highlightSegment(', $js);
+        $this->assertStringContainsString('function syncSegmentWithPlayback(', $js);
+        $this->assertStringContainsString('function seekToSegment(', $js);
+        $this->assertStringContainsString("addEventListener('timeupdate', syncSegmentWithPlayback)", $js);
+    }
+
+    public function test_meeting_view_has_segment_list_container(): void
+    {
+        $html = (string) file_get_contents(base_path('resources/views/mom/index.blade.php'));
+
+        $this->assertStringContainsString('id="segmentList"', $html);
+        $this->assertStringContainsString('id="audioPlayerBox"', $html);
+        $this->assertStringContainsString('id="audioPlayer"', $html);
+    }
+
     private function settingsModalHtml(): string
     {
         $app = require base_path('bootstrap/app.php');

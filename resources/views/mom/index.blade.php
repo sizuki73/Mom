@@ -178,6 +178,7 @@
     <div id="audioPlayerBox" style="display:none; padding:0 20px 16px;">
       <audio id="audioPlayer" controls preload="metadata" style="width:100%;"></audio>
       <p class="hint" id="audioHint" style="display:none; margin-top:6px;"></p>
+      <div id="segmentList" style="margin-top:12px; max-height:260px; overflow-y:auto; border:1px solid var(--line); border-radius:var(--radius);"></div>
     </div>
   </div>
 

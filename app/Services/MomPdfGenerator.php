@@ -35,7 +35,10 @@ class MomPdfGenerator
         $dompdf->render();
 
         $path = "pdfs/mom-{$meeting->id}.pdf";
-        Storage::put($path, $dompdf->output());
+
+        // Disk eksplisit: PDF harus berada di storage privat yang sama dengan
+        // audio dan chunk, apa pun nilai FILESYSTEM_DISK di environment.
+        Storage::disk('local')->put($path, $dompdf->output());
 
         return $path;
     }

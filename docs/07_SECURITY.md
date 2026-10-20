@@ -15,7 +15,7 @@ Import dokumen adalah ekstraksi teks di browser. Teks tersebut kemudian dapat di
 | Area | Implementasi |
 |---|---|
 | Login web | Session Laravel, regenerasi session; login menolak akun belum aktif; throttle eksplisit `6,1` |
-| Login API | Sanctum personal access token; logout mencabut token yang digunakan |
+| Login API | Sanctum personal access token; logout mencabut token yang digunakan; throttle `6,1` sama seperti web |
 | Aktivasi | Signed link dan pemeriksaan hash email pada VerifyEmailController |
 | Admin | Middleware `admin` pada manajemen pengguna |
 | Meeting | Owner atau admin melalui `Meeting::isVisibleTo()`; akses tak berhak umumnya 404 |
@@ -52,8 +52,8 @@ Temuan berikut berasal dari struktur kode, bukan eksploitasi yang telah dibuktik
 
 1. **Base URL yang dikendalikan user.** ~~`SettingsRequest` hanya memvalidasi panjang/tipe string.~~ **Sebagian selesai** — [BaseUrlValidator](../app/Services/BaseUrlValidator.php) kini menolak skema selain http/https, kredensial dalam URL, alamat privat/metadata, dan validate ulang setiap tujuan redirect ([ADR 0005](adr/0005-validasi-base-url-provider.md)). Sisa: allowlist operator untuk router internal berbasis nama host, dan pembatasan redirect berbasis host asal.
 2. **Trust proxy luas.** `trustProxies(at: '*')` memerlukan deployment yang benar-benar berada di belakang proxy terpercaya dan akses origin yang sesuai. Jangan menganggap header forwarded selalu berasal dari sumber tepercaya.
-3. **Rate limit API login.** Route API login tidak memiliki throttle eksplisit yang sama dengan web; kebijakan gateway/runtime belum diverifikasi.
-4. **Penghapusan file vs cascade.** Tentukan cleanup berbasis ownership dan retensi, termasuk user deletion, regenerate PDF, dan hard-killed jobs.
+3. **Rate limit API login.** Route API login kini memakai `throttle:6,1` seperti web - **selesai**. Yang tersisa: verifikasi batas jaringan di environment produksi (gateway/rate limit eksternal).
+4. **Penghapusan file vs cascade.** [UserFilePurger](../app/Services/UserFilePurger.php) menghapus audio, PDF, dan artefak chunk milik user yang dihapus - **selesai**. Yang tersisa: kebijakan retensi untuk audio yang dipertahankan (ADR 0008) dan audit storage berkala.
 5. **Sanitasi error/observability.** Jangan menyimpan raw provider body atau isi transcript ke log secara default. Evaluasi pesan exception sebelum memperluas logging.
 6. **Default akun seeder.** AdminUserSeeder ditujukan untuk local development; credential contoh tidak layak digunakan sebagai bootstrap produksi.
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUserRequest;
 use App\Models\User;
+use App\Services\UserFilePurger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -97,15 +98,20 @@ class UserController extends Controller
 
     /**
      * Delete the given user, never the acting admin's own account.
+     *
+     * Berkas milik pengguna (audio, PDF, artefak chunk) ikut dihapus;
+     * cascade database saja tidak menghapus berkas di storage.
      */
     public function destroy(Request $request, User $user): RedirectResponse
     {
         abort_if($user->is($request->user()), 422, 'Tidak dapat menghapus akun sendiri');
 
+        $purged = app(UserFilePurger::class)->purgeForUser($user);
+
         $user->delete();
 
         return redirect()
             ->route('admin.users.index')
-            ->with('status', 'Pengguna berhasil dihapus.');
+            ->with('status', 'Pengguna berhasil dihapus'.($purged > 0 ? ' beserta '.$purged.' berkas terkait.' : '.'));
     }
 }

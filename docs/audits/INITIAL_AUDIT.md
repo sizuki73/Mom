@@ -148,7 +148,18 @@ Test baru: `PruneChunkArtifactsTest` (11) — orphan, run `succeeded`/`supersede
 | `node --check public/js/mom.js` | exit 0 |
 | Uji manual browser (agent-browser) | Kolom "Cari Model" menyaring 9→2 model untuk "gemini"; "Enter" memilih model yang cocok (bukan model tersimpan); pesan "Tidak ada model yang cocok"; daftar penuh kembali saat pencarian dikosongkan; model tersimpan di server (`google/gemini-2.5-pro`) |
 
-Perubahan: `meetings.audio_path` tidak lagi dihapus setelah transkripsi sukses (audio asli dipertahankan untuk playback, ADR 0008); tabel `meeting_transcript_segments` menyimpan segmen beserta `start_ms`/`end_ms`; endpoint `GET /mom/{meeting}/audio` dan `GET /mom/{meeting}/segments` (web + API); pemutar audio di panel dokumen; kolom "Cari Model" untuk chat dan STT; kolom API key menampilkan 4 digit awal dan tidak pernah tertimpa saat provider diganti.
+Perubahan: `meetings.audio_path` tidak lagi dihapus setelah transkripsi sukses (audio asli dipertahankan untuk playback, ADR 0008); tabel `meeting_transcript_segments` menyimpan segmen beserta `start_ms`/`end_ms`; endpoint `GET /mom/{meeting}/audio` dan `GET /mom/{meeting}/segments` (web + API); pemutar audio di panel dokumen; kolom "Cari Model" untuk chat dan STT; kolom API key menampilkan 20 digit awal dan tidak pernah tertimpa saat provider diganti.
+
+### Revisi 2026-10-20 — prefix 20 digit, sorotan segmen, dan penutupan gap
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **298 tests passed, 1385 assertions** (+7 concurrency ter-skip) |
+| `vendor/bin/pint --test --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+| Uji manual browser (agent-browser) | Prefix key tampil tepat 20 karakter (`sk-or-v1-1234567890a`, panjang 20) dan tetap utuh setelah provider diganti; playback berjalan (`paused: false`, `currentTime` maju, `duration` 3 detik, tanpa error); 3 segmen ter-render, klik segmen melompat ke 1.00 detik, seek ke 2.4 detik menyorot segmen ketiga |
+
+Perubahan: prefix API key dinaikkan dari 4 ke 20 karakter **hanya bila key lebih panjang dari 20 karakter** — key yang lebih pendek tidak menampilkan prefix agar key utuh tidak bocor (test keamanan lama tetap hijau). Ditambah sorotan segmen transkrip yang mengikuti posisi playback, `UserFilePurger` untuk penghapusan user, throttle `6,1` pada login API, fallback `retry_after` 7300 detik, penghapusan helper legacy `/models/stt`, dan disk eksplisit di seluruh writer storage.
 
 ### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
 

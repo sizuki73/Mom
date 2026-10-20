@@ -89,42 +89,6 @@ class NineRouterClient
     }
 
     /**
-     * Daftar model STT: GET {base}/models/stt; 404 → [] (endpoint tidak tersedia, isi manual).
-     *
-     * @return list<string>
-     */
-    public function listSttModels(): array
-    {
-        $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT, 'stt')->get("{$this->sttBaseUrl}/models/stt"));
-
-        if ($response->status() === 404) {
-            return [];
-        }
-
-        $this->ensureSuccess($response, $this->sttLabel);
-
-        return $this->modelIds($response);
-    }
-
-    /**
-     * Tes koneksi: completion 1 token (chat) + endpoint model STT (stt).
-     * Gagal HTTP per-check dikembalikan sebagai bool + pesan; error koneksi tetap melempar.
-     *
-     * @return array{chat: bool, stt: bool, message: string}
-     */
-    public function testConnection(): array
-    {
-        [$chat, $chatMessage] = $this->testChat();
-        [$stt, $sttMessage] = $this->testStt();
-
-        return [
-            'chat' => $chat,
-            'stt' => $stt,
-            'message' => trim("{$chatMessage} {$sttMessage}"),
-        ];
-    }
-
-    /**
      * Streaming chat: POST {base}/chat/completions (stream:true), parse SSE per baris,
      * panggil $onDelta per potongan konten, berhenti di [DONE].
      *
@@ -424,52 +388,6 @@ class NineRouterClient
         $flush();
 
         return $text;
-    }
-
-    /**
-     * @return array{0: bool, 1: string}
-     */
-    private function testChat(): array
-    {
-        $model = trim((string) ($this->setting->chat_model ?? ''));
-
-        if ($model === '') {
-            $model = $this->listModels()[0] ?? '';
-        }
-
-        if ($model === '') {
-            return [false, 'Model chat belum dipilih di Pengaturan AI.'];
-        }
-
-        $response = $this->send($this->chatLabel, fn (): ClientResponse => $this->pending(self::CHAT_TIMEOUT, 'chat')->post("{$this->baseUrl}/chat/completions", [
-            'model' => $model,
-            'messages' => [['role' => 'user', 'content' => 'ping']],
-            'max_tokens' => 1,
-        ]));
-
-        if ($response->failed()) {
-            return [false, "Chat gagal (HTTP {$response->status()})."];
-        }
-
-        return [true, 'Chat OK.'];
-    }
-
-    /**
-     * @return array{0: bool, 1: string}
-     */
-    private function testStt(): array
-    {
-        $response = $this->send($this->sttLabel, fn (): ClientResponse => $this->pending(self::MODEL_TIMEOUT, 'stt')->get("{$this->sttBaseUrl}/models/stt"));
-
-        if ($response->successful()) {
-            return [true, 'STT OK.'];
-        }
-
-        if ($response->status() === 404) {
-            return [false, 'Endpoint STT tidak tersedia — isi model STT manual.'];
-        }
-
-        return [false, "STT gagal (HTTP {$response->status()})."];
     }
 
     private function pending(int $timeout, string $slot): PendingRequest
