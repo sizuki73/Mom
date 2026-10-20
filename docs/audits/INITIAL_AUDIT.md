@@ -161,6 +161,19 @@ Perubahan: `meetings.audio_path` tidak lagi dihapus setelah transkripsi sukses (
 
 Perubahan: prefix API key dinaikkan dari 4 ke 20 karakter **hanya bila key lebih panjang dari 20 karakter** — key yang lebih pendek tidak menampilkan prefix agar key utuh tidak bocor (test keamanan lama tetap hijau). Ditambah sorotan segmen transkrip yang mengikuti posisi playback, `UserFilePurger` untuk penghapusan user, throttle `6,1` pada login API, fallback `retry_after` 7300 detik, penghapusan helper legacy `/models/stt`, dan disk eksplisit di seluruh writer storage.
 
+### Revisi 2026-10-20 — searchable dropdown & perbaikan fidelity transcript
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **300 tests passed, 1395 assertions** (+7 concurrency ter-skip) |
+| `vendor/bin/pint --test --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+| Uji manual browser (agent-browser) | Dropdown model membuka panel pencarian otomatis dengan fokus di kolom pencarian; filter "gemini" → 1 dari 9 cocok; Escape dan klik di luar menutup panel; Enter memilih model yang cocok (`qwen/qwen3.8-max-prime`) dan tersimpan di server; picker STT berfungsi identik |
+
+**Bug fidelity yang ditemukan dan diperbaiki:** `meetings.transcript` ditulis dari dua sumber berbeda — teks provider apa adanya (hasil merge chunk) di satu jalur, dan gabungan ulang teks segmen di jalur lain. Keduanya berbeda (spasi hilang), sehingga isi transcript bergantung pada jalur yang dipakai. Perbaikan: `TranscriptSegmentWriter` hanya menulis segmen; `meetings.transcript` selalu ditulis dari teks provider. Regression test: `TranscriptSegmentTest::test_transcript_keeps_provider_text_not_segment_merge`.
+
+Perubahan UI: pencarian model dipindah dari kotak pencarian terpisah di atas dropdown menjadi panel pencarian yang muncul **saat dropdown aktif** (tombol pemicu + panel berisi kolom pencarian dan daftar opsi). Elemen `<select>` asli tetap ada sebagai sumber nilai supaya seluruh pemanggil lama tidak berubah.
+
 ### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
 
 Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memakai MySQL sungguhan (`mom_app_concurrency`), queue `database`, mock provider OpenAI-compatible yang mencatat jumlah panggilan STT, dan dua proses `queue:work` nyata.

@@ -491,12 +491,17 @@ function currentModelValue(selectEl, manualEl) {
 function populateModelControls(selectEl, manualEl, models, current, forceManual, combos) {
   const searchInput = document.getElementById(selectEl.dataset.searchInput || '');
   const searchHint = document.getElementById(selectEl.dataset.searchHint || '');
+  const trigger = document.getElementById(selectEl.dataset.pickerTrigger || '');
+  const panel = document.getElementById(selectEl.dataset.pickerPanel || '');
 
   if (forceManual || !models || !models.length) {
     selectEl.style.display = 'none';
     manualEl.style.display = 'block';
     manualEl.value = current || '';
     modelCatalog.set(selectEl, { models: [], combos: [] });
+
+    if (trigger) trigger.style.display = 'none';
+    if (panel) panel.style.display = 'none';
 
     if (searchInput) {
       searchInput.style.display = 'none';
@@ -514,11 +519,14 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual,
   if (searchInput) {
     searchInput.style.display = '';
   }
+
   const list = models.slice();
   const comboIds = (combos || []).filter((id) => list.indexOf(id) !== -1);
   const restIds = list.filter((id) => comboIds.indexOf(id) === -1);
   const selected = (current && list.indexOf(current) !== -1) ? current : list[0];
   modelCatalog.set(selectEl, { models: list, combos: comboIds, selected: selected });
+
+  // Select asli disembunyikan sebagai sumber nilai; tombol+picker yang tampil.
   selectEl.innerHTML = '';
   const appendOption = (parent, id) => {
     const option = document.createElement('option');
@@ -526,6 +534,7 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual,
     option.textContent = id;
     parent.appendChild(option);
   };
+
   if (comboIds.length) {
     const comboGroup = document.createElement('optgroup');
     comboGroup.label = 'Combo';
@@ -538,13 +547,18 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual,
   } else {
     list.forEach((id) => appendOption(selectEl, id));
   }
-  // Auto-pilih: model tersimpan bila ada di daftar, selain itu opsi pertama.
+
   selectEl.value = selected;
-  selectEl.style.display = '';
+  selectEl.style.display = 'none';
   manualEl.style.display = 'none';
+
+  if (trigger) {
+    trigger.style.display = '';
+    trigger.textContent = selected;
+  }
+
   applyModelSearch(selectEl);
 }
-
 /**
  * Daftar model lengkap per select, dipakai untuk membangun ulang opsi saat
  * pencarian berubah.
@@ -552,11 +566,16 @@ function populateModelControls(selectEl, manualEl, models, current, forceManual,
 const modelCatalog = new WeakMap();
 
 /**
- * Saring opsi select sesuai teks pencarian.
+ * Picker model: tombol yang menampilkan model terpilih, plus panel berisi
+ * kolom pencarian dan daftar opsi. Panel hanya muncul ketika dropdown aktif.
  *
- * Native <select> tidak punya kolom pencarian, jadi daftar opsi dibangun ulang
- * hanya dari model yang cocok. Model yang sedang tersimpan tetap dipertahankan
- * sebagai opsi tersendiri supaya pilihan tidak hilang saat pengguna menyaring.
+ * Elemen <select> asli tetap ada (tersembunyi) sebagai sumber nilai supaya
+ * seluruh pemanggil lama tidak berubah.
+ */
+const modelPickers = new WeakMap();
+
+/**
+ * Saring opsi select sesuai teks pencarian dan tampilkan sebagai daftar kustom.
  */
 function applyModelSearch(selectEl) {
   const entry = modelCatalog.get(selectEl);
@@ -565,6 +584,7 @@ function applyModelSearch(selectEl) {
     return;
   }
 
+  const picker = modelPickers.get(selectEl);
   const input = document.getElementById(selectEl.dataset.searchInput || '');
   const hint = document.getElementById(selectEl.dataset.searchHint || '');
   const query = (input ? input.value : '').trim().toLowerCase();
@@ -575,57 +595,71 @@ function applyModelSearch(selectEl) {
 
   // Model yang sedang terpilih tetap dipertahankan sebagai opsi tersendiri
   // supaya pilihan pengguna tidak hilang saat sedang menyaring.
-  const active = selectEl.value || entry.selected;
+  const active = current || entry.selected;
   const preserved = active && matches.indexOf(active) === -1 ? active : null;
 
-  selectEl.innerHTML = '';
+  const list = picker ? picker.list : null;
 
-  const appendOption = (parent, id, preservedFlag) => {
-    const option = document.createElement('option');
-    option.value = id;
-    option.textContent = preservedFlag ? id + ' (model tersimpan)' : id;
+  if (list) {
+    list.innerHTML = '';
 
-    if (preservedFlag) {
-      option.dataset.preserved = '1';
+    const addItem = (id, label, preservedFlag) => {
+      const item = document.createElement('div');
+      item.setAttribute('role', 'option');
+      item.dataset.modelId = id;
+
+      if (preservedFlag) {
+        item.dataset.preserved = '1';
+      }
+
+      item.style.cssText = 'padding:6px 8px; cursor:pointer; border-radius:3px; font-size:0.84rem; color:var(--ink-soft);';
+      item.textContent = label;
+      item.addEventListener('mouseenter', () => { item.style.background = 'var(--green-wash)'; });
+      item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+      item.addEventListener('click', () => {
+        selectEl.value = id;
+        selectEl.dispatchEvent(new Event('change'));
+        closeModelPicker(selectEl);
+      });
+      list.appendChild(item);
+    };
+
+    const addGroup = (label, ids) => {
+      if (!ids.length) {
+        return;
+      }
+
+      if (label) {
+        const heading = document.createElement('div');
+        heading.textContent = label;
+        heading.style.cssText = 'padding:6px 8px 2px; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-faint);';
+        list.appendChild(heading);
+      }
+
+      ids.forEach((id) => addItem(id, id, false));
+    };
+
+    if (preserved) {
+      addItem(preserved, preserved + ' (model tersimpan)', true);
     }
 
-    parent.appendChild(option);
-  };
+    const comboMatches = entry.combos.filter((id) => matches.indexOf(id) !== -1);
+    const restMatches = matches.filter((id) => comboMatches.indexOf(id) === -1);
 
-  const comboMatches = entry.combos.filter((id) => matches.indexOf(id) !== -1);
-  const restMatches = matches.filter((id) => comboMatches.indexOf(id) === -1);
-
-  if (preserved) {
-    appendOption(selectEl, preserved, true);
-  }
-
-  if (comboMatches.length) {
-    const comboGroup = document.createElement('optgroup');
-    comboGroup.label = 'Combo';
-    comboMatches.forEach((id) => appendOption(comboGroup, id, false));
-    selectEl.appendChild(comboGroup);
-  }
-
-  if (restMatches.length) {
     if (comboMatches.length) {
-      const restGroup = document.createElement('optgroup');
-      restGroup.label = 'Model lainnya';
-      restMatches.forEach((id) => appendOption(restGroup, id, false));
-      selectEl.appendChild(restGroup);
-    } else {
-      restMatches.forEach((id) => appendOption(selectEl, id, false));
+      addGroup('Combo', comboMatches);
     }
-  }
 
-  // Pilihan: model terpilih bila masih ada, else model tersimpan, else hasil pertama.
-  const available = Array.from(selectEl.options).map((o) => o.value);
+    if (restMatches.length) {
+      addGroup(comboMatches.length ? 'Model lainnya' : '', restMatches);
+    }
 
-  if (current && available.indexOf(current) !== -1) {
-    selectEl.value = current;
-  } else if (preserved) {
-    selectEl.value = preserved;
-  } else if (available.length) {
-    selectEl.value = available[0];
+    if (!list.children.length) {
+      const empty = document.createElement('div');
+      empty.textContent = 'Tidak ada model yang cocok.';
+      empty.style.cssText = 'padding:8px; font-size:0.82rem; color:var(--ink-faint);';
+      list.appendChild(empty);
+    }
   }
 
   if (!hint) {
@@ -646,16 +680,52 @@ function applyModelSearch(selectEl) {
 }
 
 /**
+ * Tampilkan panel pencarian + daftar opsi di bawah tombol picker.
+ */
+function openModelPicker(selectEl) {
+  const picker = modelPickers.get(selectEl);
+
+  if (!picker) {
+    return;
+  }
+
+  picker.panel.style.display = 'block';
+  picker.trigger.setAttribute('aria-expanded', 'true');
+  picker.search.value = '';
+  applyModelSearch(selectEl);
+  picker.search.focus();
+}
+
+/**
+ * Tutup panel picker.
+ */
+function closeModelPicker(selectEl) {
+  const picker = modelPickers.get(selectEl);
+
+  if (!picker) {
+    return;
+  }
+
+  picker.panel.style.display = 'none';
+  picker.trigger.setAttribute('aria-expanded', 'false');
+}
+
+/**
  * Sambungkan kolom pencarian dengan select model miliknya.
  */
 function bindModelSearch(selectEl) {
   const input = document.getElementById(selectEl.dataset.searchInput || '');
+  const trigger = document.getElementById(selectEl.dataset.pickerTrigger || '');
+  const panel = document.getElementById(selectEl.dataset.pickerPanel || '');
+  const list = document.getElementById(selectEl.dataset.pickerList || '');
 
   if (!input || input.dataset.bound === '1') {
     return;
   }
 
   input.dataset.bound = '1';
+  modelPickers.set(selectEl, { trigger: trigger, panel: panel, list: list, search: input });
+
   input.addEventListener('input', () => applyModelSearch(selectEl));
   input.addEventListener('search', () => applyModelSearch(selectEl));
 
@@ -666,21 +736,65 @@ function bindModelSearch(selectEl) {
     if (entry) {
       entry.selected = selectEl.value;
     }
+
+    if (trigger) {
+      trigger.textContent = selectEl.value;
+    }
   });
+
+  if (trigger) {
+    trigger.addEventListener('click', () => {
+      if (panel && panel.style.display !== 'none') {
+        closeModelPicker(selectEl);
+      } else {
+        openModelPicker(selectEl);
+      }
+    });
+
+    trigger.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openModelPicker(selectEl);
+      }
+    });
+  }
+
   input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeModelPicker(selectEl);
+
+      return;
+    }
+
     if (event.key !== 'Enter') {
       return;
     }
 
     event.preventDefault();
 
-    // Pilih model pertama yang cocok dengan pencarian; opsi "model tersimpan"
-    // yang dipertahankan tidak ikut dipilih.
-    const first = Array.from(selectEl.options).find((o) => !o.dataset.preserved);
+    // Pilih item pertama yang cocok dengan pencarian. Opsi "model tersimpan"
+    // yang dipertahankan dan heading grup tidak ikut dipilih.
+    const first = list
+      ? Array.from(list.children).find((o) => o.dataset && o.dataset.modelId && !o.dataset.preserved)
+      : null;
 
     if (first) {
-      selectEl.value = first.value;
+      selectEl.value = first.dataset.modelId;
       selectEl.dispatchEvent(new Event('change'));
+      closeModelPicker(selectEl);
+    }
+  });
+
+  // Klik di luar panel menutupnya.
+  document.addEventListener('click', (event) => {
+    const picker = modelPickers.get(selectEl);
+
+    if (!picker || !picker.panel || picker.panel.style.display === 'none') {
+      return;
+    }
+
+    if (!picker.panel.contains(event.target) && picker.trigger && !picker.trigger.contains(event.target)) {
+      closeModelPicker(selectEl);
     }
   });
 }

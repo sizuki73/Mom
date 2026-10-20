@@ -62,9 +62,9 @@ class MeetingTranscriber
             $text = (string) ($result['text'] ?? '');
             $segments = is_array($result['segments'] ?? null) ? $result['segments'] : [];
 
-            if ($segments !== []) {
-                app(TranscriptSegmentWriter::class)->write($meeting, null, $segments);
-            }
+            // Segmen dari transkripsi sebelumnya dibersihkan walau provider
+            // kali ini tidak mengembalikan timestamp.
+            app(TranscriptSegmentWriter::class)->write($meeting, null, $segments);
 
             $meeting->update([
                 'transcript' => $text,

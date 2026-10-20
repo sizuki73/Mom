@@ -120,12 +120,17 @@
     </div>
 
     <div class="settings-section">
-      <label class="settings-label" for="chatModelSearch">Cari Model Chat</label>
-      <input type="search" id="chatModelSearch" placeholder="ketik nama model, mis. deepseek" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
-      <p class="hint" id="chatModelSearchHint" style="display:none; margin:0 0 6px;"></p>
-      <label class="settings-label" for="chatModelSetting">Model Chat</label>
-      <select id="chatModelSetting" class="rec-select settings-select" data-search-input="chatModelSearch" data-search-hint="chatModelSearchHint"></select>
-      <input type="text" id="chatModelManual" placeholder="ID model chat, mis. gpt-4o-mini" autocomplete="off" style="display:none;">
+      <label class="settings-label" for="chatModelSettingDisplay">Model Chat</label>
+      <div style="position:relative;">
+        <button type="button" id="chatModelSettingDisplay" class="rec-select settings-select" data-model-picker="chatModelSetting" aria-haspopup="listbox" aria-expanded="false" style="text-align:left; cursor:pointer; display:none;"></button>
+        <select id="chatModelSetting" class="rec-select settings-select" data-search-input="chatModelSearch" data-search-hint="chatModelSearchHint" data-picker-trigger="chatModelSettingDisplay" data-picker-panel="chatModelSearchPanel" data-picker-list="chatModelOptions"></select>
+        <input type="text" id="chatModelManual" placeholder="ID model chat, mis. gpt-4o-mini" autocomplete="off" style="display:none;">
+        <div id="chatModelSearchPanel" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; margin-top:2px; background:var(--paper-raised); border:1px solid var(--line-strong); border-radius:var(--radius); box-shadow:0 6px 18px rgba(0,0,0,0.12); padding:8px;">
+          <input type="search" id="chatModelSearch" placeholder="ketik nama model, mis. deepseek" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
+          <p class="hint" id="chatModelSearchHint" style="display:none; margin:0 0 6px;"></p>
+          <div id="chatModelOptions" role="listbox" style="max-height:220px; overflow-y:auto;"></div>
+        </div>
+      </div>
     </div>
 
     <div class="settings-section">
@@ -152,12 +157,17 @@
     </div>
 
     <div class="settings-section">
-      <label class="settings-label" for="sttModelSearch">Cari Model Speech-to-Text</label>
-      <input type="search" id="sttModelSearch" placeholder="ketik nama model, mis. whisper" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
-      <p class="hint" id="sttModelSearchHint" style="display:none; margin:0 0 6px;"></p>
-      <label class="settings-label" for="sttModelSetting">Model Speech-to-Text</label>
-      <select id="sttModelSetting" class="rec-select settings-select" data-search-input="sttModelSearch" data-search-hint="sttModelSearchHint"></select>
-      <input type="text" id="sttModelManual" placeholder="ID model STT, mis. whisper-1" autocomplete="off" style="display:none;">
+      <label class="settings-label" for="sttModelSettingDisplay">Model Speech-to-Text</label>
+      <div style="position:relative;">
+        <button type="button" id="sttModelSettingDisplay" class="rec-select settings-select" data-model-picker="sttModelSetting" aria-haspopup="listbox" aria-expanded="false" style="text-align:left; cursor:pointer; display:none;"></button>
+        <select id="sttModelSetting" class="rec-select settings-select" data-search-input="sttModelSearch" data-search-hint="sttModelSearchHint" data-picker-trigger="sttModelSettingDisplay" data-picker-panel="sttModelSearchPanel" data-picker-list="sttModelOptions"></select>
+        <input type="text" id="sttModelManual" placeholder="ID model STT, mis. whisper-1" autocomplete="off" style="display:none;">
+        <div id="sttModelSearchPanel" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; margin-top:2px; background:var(--paper-raised); border:1px solid var(--line-strong); border-radius:var(--radius); box-shadow:0 6px 18px rgba(0,0,0,0.12); padding:8px;">
+          <input type="search" id="sttModelSearch" placeholder="ketik nama model, mis. whisper" autocomplete="off" spellcheck="false" style="width:100%; padding:8px 10px; font-size:0.84rem; margin-bottom:6px;">
+          <p class="hint" id="sttModelSearchHint" style="display:none; margin:0 0 6px;"></p>
+          <div id="sttModelOptions" role="listbox" style="max-height:220px; overflow-y:auto;"></div>
+        </div>
+      </div>
       <p class="hint" id="sttUnsupportedWarn" style="display:none;color:#b45309;">Provider ini tidak mendukung transkripsi.</p>
     </div>
 

@@ -34,12 +34,29 @@ class ModelSearchTest extends TestCase
         $this->assertStringContainsString('data-search-hint="sttModelSearchHint"', $html);
     }
 
+    public function test_search_panel_is_hidden_until_picker_is_opened(): void
+    {
+        $html = $this->settingsModalHtml();
+
+        // Panel pencarian tersembunyi sampai dropdown diaktifkan.
+        $this->assertStringContainsString('id="chatModelSearchPanel" style="display:none;', $html);
+        $this->assertStringContainsString('id="sttModelSearchPanel" style="display:none;', $html);
+
+        // Pemicu dropdown (tombol yang menampilkan model terpilih).
+        $this->assertStringContainsString('id="chatModelSettingDisplay"', $html);
+        $this->assertStringContainsString('id="sttModelSettingDisplay"', $html);
+        $this->assertStringContainsString('data-picker-panel="chatModelSearchPanel"', $html);
+        $this->assertStringContainsString('data-picker-list="chatModelOptions"', $html);
+    }
+
     public function test_javascript_implements_search_filtering(): void
     {
         $js = (string) file_get_contents(base_path('public/js/mom.js'));
 
         $this->assertStringContainsString('function applyModelSearch(', $js);
         $this->assertStringContainsString('function bindModelSearch(', $js);
+        $this->assertStringContainsString('function openModelPicker(', $js);
+        $this->assertStringContainsString('function closeModelPicker(', $js);
         $this->assertStringContainsString('modelCatalog', $js);
     }
 

@@ -18,15 +18,17 @@ use Illuminate\Support\Facades\DB;
 class TranscriptSegmentWriter
 {
     /**
-     * Tulis segmen untuk satu meeting dan perbarui proyeksi `meetings.transcript`.
+     * Tulis segmen untuk satu meeting.
+     *
+     * Segmen adalah proyeksi turunan; `meetings.transcript` tetap ditulis
+     * oleh pemanggil memakai teks provider apa adanya, sehingga transcript
+     * tidak berubah hanya karena bentuk segmen.
      *
      * @param  list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>  $segments  sudah dalam koordinat global
      */
     public function write(Meeting $meeting, ?string $runId, array $segments): void
     {
-        $text = $this->mergeText($segments);
-
-        DB::transaction(function () use ($meeting, $runId, $segments, $text): void {
+        DB::transaction(function () use ($meeting, $runId, $segments): void {
             TranscriptSegment::query()->where('meeting_id', $meeting->id)->delete();
 
             foreach ($segments as $index => $segment) {
@@ -40,10 +42,6 @@ class TranscriptSegmentWriter
                     'speaker' => $segment['speaker'],
                 ]);
             }
-
-            Meeting::query()->whereKey($meeting->id)->update([
-                'transcript' => $text,
-            ]);
         });
     }
 
@@ -135,15 +133,5 @@ class TranscriptSegmentWriter
         }
 
         return $max;
-    }
-
-    /**
-     * @param  list<array{start_ms: int|null, end_ms: int|null, text: string, speaker: string|null}>  $segments
-     */
-    private function mergeText(array $segments): string
-    {
-        $texts = array_map(fn (array $segment): string => (string) $segment['text'], $segments);
-
-        return trim((string) preg_replace('/\n{3,}/', "\n\n", implode("\n", $texts)));
     }
 }

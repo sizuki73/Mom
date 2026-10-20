@@ -97,6 +97,37 @@ class TranscriptSegmentTest extends TestCase
         $this->assertDatabaseCount('meeting_transcript_segments', 0);
     }
 
+    public function test_transcript_keeps_provider_text_not_segment_merge(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->user();
+        $meeting = $this->meetingWithAudio($user);
+        $run = $this->planRun($meeting, 1);
+
+        // Teks provider memakai spasi; segmen provider memotong per kalimat.
+        TranscriptionChunk::where('run_id', $run->run_id)->update([
+            'status' => TranscriptionChunk::STATUS_SUCCEEDED,
+            'transcript' => 'Selamat pagi. Mari kita mulai rapat.',
+            'segments' => json_encode([
+                ['start_ms' => 0, 'end_ms' => 1000, 'text' => 'Selamat pagi.', 'speaker' => null],
+                ['start_ms' => 1000, 'end_ms' => 2000, 'text' => 'Mari kita mulai rapat.', 'speaker' => null],
+            ]),
+        ]);
+
+        (new FinalizeMeetingTranscript($run->run_id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame(
+            'Selamat pagi. Mari kita mulai rapat.',
+            $meeting->transcript,
+            'Transcript harus memakai teks provider apa adanya, bukan gabungan ulang teks segmen.',
+        );
+
+        $this->assertDatabaseCount('meeting_transcript_segments', 2);
+    }
+
     public function test_audio_is_retained_after_transcription(): void
     {
         Storage::fake('local');
