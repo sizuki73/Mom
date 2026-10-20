@@ -442,6 +442,26 @@ function applyKeyField(input, hasKey, prefix) {
 }
 
 /**
+ * Saat kolom API key diklik, isian prefix dikosongkan.
+ *
+ * Tanpa ini, menempelkan key baru di belakang prefix lama menghasilkan
+ * "prefix + key_baru" yang tersimpan dan ditolak provider sebagai 401.
+ * Pola ini sama dengan password manager: field kosong saat disentuh.
+ */
+function prepareKeyFieldForInput(input) {
+  const prefix = input.dataset.savedPrefix || '';
+
+  if (!prefix || input.value !== prefix) {
+    return;
+  }
+
+  input.value = '';
+  input.dataset.dirty = '1';
+  input.type = 'password';
+  input.placeholder = 'tempel API key lengkap';
+}
+
+/**
  * Key dianggap tersimpan bila isinya masih sama dengan prefix yang
  * ditampilkan. Nilai yang tidak lagi sama berarti pengguna menyunting key.
  */
@@ -946,10 +966,12 @@ settingsEls.chatModel.addEventListener('change', () => persistSettings());
 settingsEls.chatModelManual.addEventListener('change', () => persistSettings());
 settingsEls.sttModel.addEventListener('change', () => persistSettings());
 settingsEls.sttModelManual.addEventListener('change', () => persistSettings());
+settingsEls.apiKey.addEventListener('focus', () => prepareKeyFieldForInput(settingsEls.apiKey));
 settingsEls.apiKey.addEventListener('input', () => {
   settingsEls.apiKey.dataset.dirty = '1';
   settingsEls.apiKey.type = 'password';
 });
+settingsEls.sttApiKey.addEventListener('focus', () => prepareKeyFieldForInput(settingsEls.sttApiKey));
 settingsEls.sttApiKey.addEventListener('input', () => {
   settingsEls.sttApiKey.dataset.dirty = '1';
   settingsEls.sttApiKey.type = 'password';

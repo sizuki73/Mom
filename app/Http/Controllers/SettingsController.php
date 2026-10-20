@@ -52,10 +52,22 @@ class SettingsController extends Controller
         }
 
         if (is_string($key) && trim($key) !== '') {
+            $problem = $this->keyPasteProblem((string) $setting->api_key, trim($key));
+
+            if ($problem !== null) {
+                return response()->json(['message' => $problem], 422);
+            }
+
             $data['api_key'] = trim($key);
         }
 
         if (is_string($sttKey) && trim($sttKey) !== '') {
+            $problem = $this->keyPasteProblem((string) $setting->stt_api_key, trim($sttKey));
+
+            if ($problem !== null) {
+                return response()->json(['message' => $problem], 422);
+            }
+
             $data['stt_api_key'] = trim($sttKey);
         }
 
@@ -65,6 +77,34 @@ class SettingsController extends Controller
             'success' => true,
             'data' => $this->payload($setting->refresh()),
         ]);
+    }
+
+    /**
+     * Deteksi key yang ditempel di belakang 20 digit awal key lama.
+     *
+     * Kolom input menampilkan prefix key tersimpan; tanpa penisinan field,
+     * menempelkan key baru di belakang prefix menghasilkan key rusak yang
+     * ditolak provider sebagai 401. Pola ini hampir mustahil terjadi pada
+     * key asli karena 20 karakter pertama sama.
+     *
+     * @return string|null pesan penolakan, null bila key wajar
+     */
+    private function keyPasteProblem(string $storedKey, string $newKey): ?string
+    {
+        if ($storedKey === '' || strlen($storedKey) <= AiSetting::PREFIX_LENGTH) {
+            return null;
+        }
+
+        if ($newKey === $storedKey) {
+            return null;
+        }
+
+        if (! str_starts_with($newKey, substr($storedKey, 0, AiSetting::PREFIX_LENGTH))) {
+            return null;
+        }
+
+        return 'API key tampak ditempel di belakang 20 digit awal key lama. '
+            .'Kosongkan kolom API key lalu tempel API key lengkap.';
     }
 
     /**

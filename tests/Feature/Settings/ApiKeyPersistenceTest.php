@@ -5,6 +5,8 @@ namespace Tests\Feature\Settings;
 use App\Models\AiSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ApiKeyPersistenceTest extends TestCase
@@ -53,6 +55,76 @@ class ApiKeyPersistenceTest extends TestCase
         ])->assertOk();
 
         $this->assertSame('sk-baru-9999WXYZ', AiSetting::forUser($user)->api_key);
+    }
+
+    public function test_connection_test_sends_the_full_stored_key(): void
+    {
+        $user = $this->userWithKeys();
+
+        Http::fake([
+            '*/chat/completions' => Http::response(['choices' => [['message' => ['content' => 'pong']]]]),
+            '*/models/stt' => Http::response(['data' => [['id' => 'openai/whisper-1']]]),
+        ]);
+
+        $this->actingAs($user)->postJson('/settings/test')->assertOk();
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_contains($request->url(), '/chat/completions')) {
+                return false;
+            }
+
+            return $request->hasHeader('Authorization', 'Bearer sk-or-v1-abcdefghijklmnopqrstuvwxyz');
+        });
+    }
+
+    public function test_key_pasted_behind_stored_prefix_is_rejected(): void
+    {
+        $user = $this->userWithKeys();
+
+        $response = $this->actingAs($user)->postJson('/settings', [
+            'api_key' => 'sk-or-v1-abcdefghijklmnopqrstuvwxyz'.'-KEY-BARU',
+        ]);
+
+        $response->assertStatus(422);
+
+        $this->assertStringContainsString(
+            'ditempel di belakang',
+            (string) $response->json('message'),
+        );
+
+        $this->assertSame(
+            'sk-or-v1-abcdefghijklmnopqrstuvwxyz',
+            AiSetting::forUser($user)->api_key,
+            'Key rusak tidak boleh tersimpan.',
+        );
+    }
+
+    public function test_replacing_key_with_a_fresh_one_is_allowed(): void
+    {
+        $user = $this->userWithKeys();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'api_key' => 'sk-or-v1-zzzzzzzzzz-abcdefghijklmnop',
+        ])->assertOk();
+
+        $this->assertSame(
+            'sk-or-v1-zzzzzzzzzz-abcdefghijklmnop',
+            AiSetting::forUser($user)->api_key,
+        );
+    }
+
+    public function test_same_key_resubmitted_is_allowed(): void
+    {
+        $user = $this->userWithKeys();
+
+        $this->actingAs($user)->postJson('/settings', [
+            'api_key' => 'sk-or-v1-abcdefghijklmnopqrstuvwxyz',
+        ])->assertOk();
+
+        $this->assertSame(
+            'sk-or-v1-abcdefghijklmnopqrstuvwxyz',
+            AiSetting::forUser($user)->api_key,
+        );
     }
 
     public function test_payload_exposes_twenty_digit_prefix_for_long_key(): void

@@ -20,7 +20,7 @@ Import dokumen adalah ekstraksi teks di browser. Teks tersebut kemudian dapat di
 | Admin | Middleware `admin` pada manajemen pengguna |
 | Meeting | Owner atau admin melalui `Meeting::isVisibleTo()`; akses tak berhak umumnya 404 |
 | Mutasi/upload | `StoreMeetingRequest::authorize()` memeriksa route meeting sebelum validasi |
-| Key AI | Encrypted casts dan hidden fields; respons settings memakai masking |
+| Key AI | Encrypted casts dan hidden fields; respons settings memakai masking; prefix 20 digit awal hanya dikirim bila key lebih panjang dari 20 karakter (key utuh tidak pernah keluar di respons) |
 | Base URL provider | Divalidasi `BaseUrlValidator` saat disimpan dan saat dipakai; alamat privat/metadata ditolak, `localhost`/`127.0.0.1` diizinkan untuk router lokal; redirect diperiksa per hop (ADR 0005) |
 | Storage | Disk local berakar di `storage/app/private`; unduhan controller memeriksa `Meeting::isVisibleTo()` |
 | Render browser | Markdown disanitasi DOMPurify; bila sanitizer tidak tersedia, tampilkan teks mentah |

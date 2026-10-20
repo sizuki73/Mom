@@ -174,6 +174,19 @@ Perubahan: prefix API key dinaikkan dari 4 ke 20 karakter **hanya bila key lebih
 
 Perubahan UI: pencarian model dipindah dari kotak pencarian terpisah di atas dropdown menjadi panel pencarian yang muncul **saat dropdown aktif** (tombol pemicu + panel berisi kolom pencarian dan daftar opsi). Elemen `<select>` asli tetap ada sebagai sumber nilai supaya seluruh pemanggil lama tidak berubah.
 
+### Revisi 2026-10-20 — perbaikan "Periksa Ulang" gagal 401
+
+**Gejala:** setelah provider OpenRouter dan key diisi, "Periksa Ulang" selalu melaporkan `Chat gagal (HTTP 401)` dan `STT gagal (HTTP 401)` untuk kedua slot.
+
+**Penyebab pertama (operator):** skrip pembersihan data uji pada sesi sebelumnya menulis ulang `api_key` milik akun admin lokal dengan nilai placeholder, sehingga key asli tidak tersimpan lagi. Endpoint `/models` OpenRouter bersifat publik sehingga daftar model tetap muncul, sementara `/chat/completions` dan `/audio/transcriptions` menolak key tersebut dengan 401. Konfirmasi: OpenRouter membalas HTTP 401 untuk `/chat/completions` tanpa key valid.
+
+**Penyebab kedua (bug produk):** kolom API key menampilkan 20 digit awal key tersimpan. Menempelkan key baru **tanpa select-all** menghasilkan `prefix + key_baru` yang tersimpan dan ditolak provider sebagai 401. Diperbaiki dengan dua lapis:
+
+1. Kolom dikosongkan saat diklik (`prepareKeyFieldForInput`), sehingga paste selalu utuh — pola yang sama dengan password manager.
+2. Backend menolak key yang berawalan 20 digit awal key lama dengan pesan Bahasa Indonesia ("API key tampak ditempel di belakang 20 digit awal key lama"), sehingga kunci rusak tidak pernah tersimpan.
+
+Verifikasi: test `test_connection_test_sends_the_full_stored_key` membuktikan server mengirim header `Authorization: Bearer <key utuh>`; uji manual browser membuktikan field kosong saat diklik lalu paste tersimpan utuh (`sk-or-v1-NEWKEY-abcd…stuv`), dan paste di belakang prefix ditolak HTTP 422.
+
 ### Revisi 2026-10-20 — verifikasi concurrency (MySQL + dua worker)
 
 Testsuite baru `tests/Concurrency` (dilewati kecuali `MOE_CONCURRENCY=1`) memakai MySQL sungguhan (`mom_app_concurrency`), queue `database`, mock provider OpenAI-compatible yang mencatat jumlah panggilan STT, dan dua proses `queue:work` nyata.
