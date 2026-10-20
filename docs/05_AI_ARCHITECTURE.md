@@ -61,7 +61,7 @@ Ada implementasi lama `NineRouterClient::listSttModels()`/`testConnection()` yan
 - [PromptBuilder](../app/Services/PromptBuilder.php) menyusun prompt dari metadata dan seluruh transcript.
 - Client mengirim chat streaming dan membaca SSE hingga selesai.
 - [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) menyimpan Markdown parsial, kemudian [MomPdfGenerator](../app/Services/MomPdfGenerator.php) membuat PDF.
-- Jika Markdown parsial sudah ada, job menyertakannya sebagai pesan assistant dan meminta lanjutan. Buffer keluaran baru tetap dimulai kosong; ini belum mekanisme resume yang menjamin prefix lama tersimpan.
+- Jika Markdown parsial sudah ada, job menyertakannya sebagai pesan assistant dan meminta lanjutan. [MarkdownMerger](../app/Services/MarkdownMerger.php) menggabungkan kelanjutan model dengan Markdown lama: prefix lama dipertahankan, bagian yang diulang model pada batas sambungan dihapus satu kali, dan model yang menulis ulang dokumen dari awal menggantikan dokumen lama.
 
 Tier `quick`: temperature 0.2 / max_tokens 4000; `default`: 0.4 / 8000; fallback termasuk `complex`: 0.5 tanpa `max_tokens` eksplisit. Nilai ini tidak menghilangkan context limit provider.
 

@@ -6,6 +6,7 @@ use App\Jobs\Concerns\HandlesMeetingFailures;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Services\AudioTranscriber;
+use App\Services\MarkdownMerger;
 use App\Services\MomPdfGenerator;
 use App\Services\NineRouterClient;
 use App\Services\PromptBuilder;
@@ -112,20 +113,20 @@ class GenerateMeetingMinutes implements ShouldQueue
             $messages[] = ['role' => 'user', 'content' => 'Lanjutkan tepat dari akhir potongan di atas tanpa mengulang.'];
         }
 
-        $markdown = '';
+        $continuation = '';
         $lastSaved = null;
 
         $result = $client->chatStream(
             $messages,
             (string) $setting->chat_model,
             $setting->qualityOptions((string) $setting->quality_tier_full),
-            function (string $chunk) use ($meeting, &$markdown, &$lastSaved): void {
-                $markdown .= $chunk;
+            function (string $chunk) use ($meeting, $partial, &$continuation, &$lastSaved): void {
+                $continuation .= $chunk;
                 $now = Carbon::now();
 
                 if ($lastSaved === null || $now->greaterThanOrEqualTo($lastSaved->copy()->addSecond())) {
                     $meeting->update([
-                        'markdown' => $markdown,
+                        'markdown' => MarkdownMerger::merge($partial, $continuation),
                         'progress_note' => 'Menyusun MoM…',
                     ]);
 
@@ -134,7 +135,9 @@ class GenerateMeetingMinutes implements ShouldQueue
             },
         );
 
-        $meeting->update(['markdown' => $result !== '' ? $result : $markdown]);
+        $meeting->update([
+            'markdown' => MarkdownMerger::merge($partial, $result !== '' ? $result : $continuation),
+        ]);
 
         $meeting->update([
             'pdf_path' => app(MomPdfGenerator::class)->generate($meeting),

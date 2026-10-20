@@ -48,12 +48,12 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 - Segmen sukses masih dikumpulkan di memori hingga seluruh transkripsi selesai; exception biasa memicu cleanup segmen sementara.
 - Audio asli dihapus setelah transcript berhasil disimpan. Playback berbasis timestamp memerlukan perubahan retensi terlebih dahulu.
 - `tries=2` bukan jaminan retry HTTP 429/5xx. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md).
-- MoM masih memakai seluruh transcript dalam satu alur LLM. Partial Markdown bukan checkpoint generasi yang andal.
+- MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
 - `dev.bat` (Windows dev) kini memilih queue bernama `transcribe,generate`; pada produksi gunakan worker terpisah per queue. `retry_after` fallback repository tetap 90 detik.
 
 ## Hasil verifikasi terbaru
 
-Audit lokal menjalankan `php artisan test`: **160 lulus, 990 assertions**, durasi keluaran 12.263 ms (sekitar 12,3 detik). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
+Audit lokal menjalankan `php artisan test`: **171 lulus, 1019 assertions** (revisi 20 Oktober 2026 setelah perbaikan resume generasi; audit awal mencatat 160/990 pada commit `2677651`). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
 
 Bukti lengkap dan batasnya ada di [Initial Audit](audits/INITIAL_AUDIT.md). Hasil ini tidak membuktikan ketahanan restart worker, performa audio panjang, kualitas AI, atau kesehatan server live.
 

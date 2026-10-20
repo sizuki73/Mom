@@ -75,3 +75,15 @@ Detail bukti, prioritas, dan ID temuan: [Gap Analysis](../09_GAP_ANALYSIS.md). I
 ## Cara memperbarui bukti
 
 Saat baseline aplikasi berubah, catat commit, environment, command, hasil, dan test yang tidak dijalankan. Simpan audit lanjutan bertanggal atau revisi dengan riwayat jelas; jangan mengganti angka hasil lama dengan perkiraan. Perubahan dokumentasi saja tidak membutuhkan pengulangan test runtime kecuali ditemukan klaim/perintah yang perlu dibuktikan lagi.
+
+### Revisi 2026-10-20 — setelah perbaikan GAP-05
+
+Suite bertambah karena pekerjaan resume generasi dan perbaikan test flaky:
+
+| Perintah | Hasil |
+|---|---|
+| `php artisan test` | **171 tests passed, 1019 assertions** (5× berturut-turut hijau) |
+| `vendor/bin/pint --dirty` | passed |
+| `node --check public/js/mom.js` | exit 0 |
+
+Test flaky pada [UserManagementTest](../../tests/Feature/Admin/UserManagementTest.php) diperbaiki: nama acak faker yang mengandung apostrof tidak cocok dengan `Js::from` yang meng-escape `'` menjadi `\u0027`. Angka 160/990 di atas tetap sebagai catatan audit awal pada commit `2677651`.

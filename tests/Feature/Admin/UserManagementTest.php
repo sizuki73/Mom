@@ -50,7 +50,9 @@ class UserManagementTest extends TestCase
     public function test_admin_cannot_delete_own_account(): void
     {
         $admin = $this->actingAsAdmin();
-        $other = User::factory()->create();
+        // Nama tetap: nama acak faker kadang mengandung apostrof yang di-escape
+        // menjadi \u0027 pada confirm(), sehingga assertSee tidak stabil.
+        $other = User::factory()->create(['name' => 'Budi Santoso']);
 
         $response = $this->deleteJson("/admin/users/{$admin->id}");
 

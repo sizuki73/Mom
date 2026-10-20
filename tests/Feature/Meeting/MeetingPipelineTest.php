@@ -399,6 +399,115 @@ class MeetingPipelineTest extends TestCase
         );
     }
 
+    public function test_resume_generation_keeps_existing_markdown_prefix(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->userWithAiConfig();
+
+        $partial = "# MINUTES OF MEETING\n\n## 1. IDENTITAS MEETING\nRapat-evaluation mingguan.\n\n## 2. EXECUTIVE SUMMARY\n";
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => 'Transkrip rapat sebelumnya.',
+            'markdown' => $partial,
+            'status' => 'failed',
+        ]);
+
+        $sse = 'data: {"choices":[{"delta":{"content":"Ringkasan singkat rapat.\n\n## 3. KEPUTUSAN"}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake(['*/chat/completions' => Http::response($sse)]);
+
+        (new GenerateMeetingMinutes($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('done', $meeting->status);
+        $this->assertStringStartsWith(
+            $partial,
+            (string) $meeting->markdown,
+            'Markdown yang sudah ada harus dipertahankan saat generation dilanjutkan.',
+        );
+        $this->assertStringContainsString('## 1. IDENTITAS MEETING', (string) $meeting->markdown);
+        $this->assertStringContainsString('Ringkasan singkat rapat.', (string) $meeting->markdown);
+        $this->assertSame("pdfs/mom-{$meeting->id}.pdf", $meeting->pdf_path);
+        Storage::disk('local')->assertExists("pdfs/mom-{$meeting->id}.pdf");
+
+        Http::assertSent(function (ClientRequest $request) use ($partial): bool {
+            $data = $request->data();
+
+            if (! str_contains($request->url(), '/chat/completions')) {
+                return false;
+            }
+
+            $messages = $data['messages'] ?? [];
+
+            $this->assertGreaterThanOrEqual(3, count($messages), 'Partial lama harus dikirim sebagai konteks lanjutan.');
+            $this->assertSame('assistant', $messages[1]['role'] ?? null);
+            $this->assertSame($partial, $messages[1]['content'] ?? null);
+            $this->assertStringContainsString('Lanjutkan', (string) ($messages[2]['content'] ?? ''));
+
+            return true;
+        });
+    }
+
+    public function test_resume_generation_removes_duplicated_tail_from_continuation(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->userWithAiConfig();
+
+        $partial = "# MINUTES OF MEETING\n\n## 3. ACTION PLAN\n- Mendeploy modul billing\n";
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => 'Transkrip rapat sebelumnya.',
+            'markdown' => $partial,
+            'status' => 'failed',
+        ]);
+
+        $sse = 'data: {"choices":[{"delta":{"content":"## 3. ACTION PLAN\n- Mendeploy modul billing\n- Menutup laporan mingguan"}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake(['*/chat/completions' => Http::response($sse)]);
+
+        (new GenerateMeetingMinutes($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('done', $meeting->status);
+        $this->assertSame(
+            1,
+            substr_count((string) $meeting->markdown, '## 3. ACTION PLAN'),
+            'Bagian yang diulang model tidak boleh muncul dua kali.',
+        );
+        $this->assertStringContainsString('- Menutup laporan mingguan', (string) $meeting->markdown);
+    }
+
+    public function test_generation_without_partial_starts_from_empty_buffer(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->userWithAiConfig();
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'transcript' => 'Transkrip rapat.',
+            'markdown' => null,
+            'status' => 'queued',
+        ]);
+
+        $sse = 'data: {"choices":[{"delta":{"content":"# MINUTES OF MEETING\n\nIsi notulen."}}]}'."\n\n"
+            .'data: [DONE]'."\n\n";
+
+        Http::fake(['*/chat/completions' => Http::response($sse)]);
+
+        (new GenerateMeetingMinutes($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        $this->assertSame('done', $meeting->status);
+        $this->assertSame("# MINUTES OF MEETING\n\nIsi notulen.", (string) $meeting->markdown);
+    }
+
     public function test_quick_summary_returns_markdown(): void
     {
         $user = $this->userWithAiConfig();

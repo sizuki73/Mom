@@ -29,7 +29,7 @@ Dokumen ini menyandingkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dengan
 | GAP-02 | [HandlesMeetingFailures](../app/Jobs/Concerns/HandlesMeetingFailures.php) menangani HTTP 429/5xx sebagai gagal tanpa retry queue | P0: klasifikasi transient vs permanent, retry/backoff terbatas, dan test biaya/duplikasi |
 | GAP-03 | Segmen dihapus dalam `finally`; audio asli dihapus setelah STT sukses | P0/P1: retensi recovery dan playback harus didesain, bukan sekadar memindahkan cleanup |
 | GAP-04 | UI polling 10/60 menit, job timeout dua jam, pesan final timeout masih “1 jam” | P1: selaraskan UX, status, dan observability; berhenti polling bukan cancel |
-| GAP-05 | [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) mengirim partial sebagai konteks tetapi buffer keluaran mulai kosong | P1: validasi preservasi prefix sebelum mengklaim resume generasi |
+| GAP-05 | **Selesai** — [GenerateMeetingMinutes](../app/Jobs/GenerateMeetingMinutes.php) menggabungkan kelanjutan model dengan Markdown lama lewat [MarkdownMerger](../app/Services/MarkdownMerger.php) | Prefix lama dipertahankan, duplikasi batas sambungan dibersihkan satu kali, dokumen yang ditulis ulang dari awal diganti | Bisa diuji tanpa provider: [MarkdownMergerTest](../tests/Unit/MarkdownMergerTest.php), [MeetingPipelineTest](../tests/Feature/Meeting/MeetingPipelineTest.php) |
 | GAP-06 | Settings controller capability-aware, helper lama client masih probe `/models/stt`; Groq test juga memakai probe tersebut | P1: konsolidasi discovery/test per kapabilitas dengan kontrak dan caller yang jelas |
 | GAP-07 | Default disk dipakai sebagian writer, `local` dipakai reader/cleanup | P1: audit path fisik sebelum memilih NAS/object storage |
 | GAP-08 | User deletion cascade database tanpa cleanup file yang setara | P1: inventory orphan, kebijakan retensi, dan penghapusan teruji |
@@ -38,7 +38,9 @@ Dokumen ini menyandingkan [dokumen induk](../MOM_DOKUMEN_PENGEMBANGAN.md) dengan
 | GAP-11 | [CLAUDE.md](../CLAUDE.md) masih template Boost terpisah | P1 dokumentasi: selaraskan dengan AGENTS bila pemilik mengizinkan perubahan file itu; belum diubah dalam scope ini |
 | GAP-12 | Ambang inline 24 MiB = 25.165.824 byte; klaim “aman di bawah 25 MB” bergantung satuan vendor | P1: uji batas byte dan overhead multipart; jangan mengunci asumsi MB/MiB |
 
-Tidak semua temuan tambahan adalah bug yang sudah direproduksi. GAP-05/09/10 memerlukan pengujian/analisis terarah sebelum menetapkan solusi.
+Tidak semua temuan tambahan adalah bug yang sudah direproduksi. GAP-09/10 memerlukan pengujian/analisis terarah sebelum menetapkan solusi. GAP-05 sudah diperbaiki dan diuji.
+
+Catatan rekam: satu test flaky pada [UserManagementTest](../tests/Feature/Admin/UserManagementTest.php) ditemukan saat suite penuh dijalankan beberapa kali. Penyebabnya nama acak faker yang mengandung apostrof, sementara view meng-escape `'` menjadi `\u0027` lewat `Js::from`, sehingga `assertSee(..., false)` tidak cocok. Test kini memakai nama tetap; ini bukan produk bug, hanya test yang rapuh.
 
 ## Koreksi narasi agar tidak menyesatkan
 
