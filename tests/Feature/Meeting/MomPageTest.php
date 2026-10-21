@@ -26,6 +26,15 @@ class MomPageTest extends TestCase
             ->assertSee('id="transkrip"', false);
     }
 
+    public function test_mom_page_version_stamps_mom_js_to_avoid_stale_cache(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get('/mom');
+
+        $response->assertOk()->assertSee('js/mom.js?v=', false);
+    }
+
     public function test_mom_page_requires_auth(): void
     {
         $response = $this->get('/mom');

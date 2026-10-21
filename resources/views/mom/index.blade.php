@@ -226,5 +226,5 @@
     <script src="{{ asset('js/vendor/pdf.min.js') }}"></script>
     <script src="{{ asset('js/vendor/html2pdf.bundle.min.js') }}"></script>
     <script src="{{ asset('js/vendor/purify.min.js') }}"></script>
-    <script src="{{ asset('js/mom.js') }}"></script>
+    <script src="{{ asset('js/mom.js') }}?v={{ filemtime(public_path('js/mom.js')) }}"></script>
 @endsection
