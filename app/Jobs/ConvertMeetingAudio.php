@@ -84,11 +84,10 @@ class ConvertMeetingAudio implements ShouldQueue
                 ? $e->getMessage()
                 : 'Gagal mengonversi audio ke MP3.';
 
-            // Debug: log the actual exception
-            Log::error('ConvertMeetingAudio failed', [
+            Log::error('Konversi audio gagal', [
+                'meeting_id' => $meeting->id,
                 'exception' => get_class($e),
                 'message' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
             ]);
 
             Meeting::query()->whereKey($meeting->id)->update([
@@ -109,7 +108,12 @@ class ConvertMeetingAudio implements ShouldQueue
             'error_message' => null,
         ]);
 
-        Storage::disk('local')->delete($sourcePath);
+        if (! Storage::disk('local')->delete($sourcePath)) {
+            Log::warning('Gagal menghapus audio sumber setelah konversi', [
+                'meeting_id' => $meeting->id,
+                'path' => $sourcePath,
+            ]);
+        }
 
         $this->continuePipeline($meeting->refresh());
     }

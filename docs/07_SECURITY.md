@@ -42,9 +42,9 @@ Admin dapat mengakses dan mengubah meeting user lain. Itu perilaku sekarang, buk
 
 ## Data dan penghapusan
 
-Audio asli dihapus setelah transcript tersimpan, sedangkan segment sementara dibersihkan pada `finally`. `MomController::destroy()` menghapus path audio/PDF yang direferensikan meeting. Penghapusan user melalui controller admin menghapus baris dengan cascade tanpa cleanup file yang setara.
+Audio sumber dihapus setelah konversi MP3 berhasil, sedangkan segmen sementara dibersihkan pada `finally`. MP3 hasil konversi dipertahankan untuk playback dan dihapus otomatis setelah 90 hari oleh `mom:prune-meeting-audio`; transcript, markdown, dan PDF tidak ikut dihapus. `MomController::destroy()` menghapus path audio/PDF yang direferensikan meeting. Penghapusan user melalui controller admin menghapus baris dengan cascade tanpa cleanup file yang setara.
 
-Belum ada kebijakan retensi tersimpan, scheduler cleanup, inventory orphan, atau jaminan penghapusan dari backup/provider. Rancangan playback timestamp memerlukan keputusan retensi baru; jangan mempertahankan audio tanpa kebijakan yang disepakati.
+Kebijakan retensi audio 90 hari dan sweep staging/chunk sudah diterapkan dan terjadwal. Yang belum ada: inventory orphan menyeluruh, jaminan penghapusan dari backup/provider, dan audit storage berkala.
 
 ## Hal yang perlu ditindaklanjuti
 
@@ -53,7 +53,7 @@ Temuan berikut berasal dari struktur kode, bukan eksploitasi yang telah dibuktik
 1. **Base URL yang dikendalikan user.** ~~`SettingsRequest` hanya memvalidasi panjang/tipe string.~~ **Sebagian selesai** — [BaseUrlValidator](../app/Services/BaseUrlValidator.php) kini menolak skema selain http/https, kredensial dalam URL, alamat privat/metadata, dan validate ulang setiap tujuan redirect ([ADR 0005](adr/0005-validasi-base-url-provider.md)). Sisa: allowlist operator untuk router internal berbasis nama host, dan pembatasan redirect berbasis host asal.
 2. **Trust proxy luas.** `trustProxies(at: '*')` memerlukan deployment yang benar-benar berada di belakang proxy terpercaya dan akses origin yang sesuai. Jangan menganggap header forwarded selalu berasal dari sumber tepercaya.
 3. **Rate limit API login.** Route API login kini memakai `throttle:6,1` seperti web - **selesai**. Yang tersisa: verifikasi batas jaringan di environment produksi (gateway/rate limit eksternal).
-4. **Penghapusan file vs cascade.** [UserFilePurger](../app/Services/UserFilePurger.php) menghapus audio, PDF, dan artefak chunk milik user yang dihapus - **selesai**. Yang tersisa: kebijakan retensi untuk audio yang dipertahankan (ADR 0008) dan audit storage berkala.
+4. **Penghapusan file vs cascade.** [UserFilePurger](../app/Services/UserFilePurger.php) menghapus audio, PDF, dan artefak chunk milik user yang dihapus - **selesai**. Kebijakan retensi audio playback sudah ditetapkan (90 hari, [ADR 0009](adr/0009-retensi-audio-90-hari.md)); yang tersisa: audit storage berkala dan inventory orphan menyeluruh.
 5. **Sanitasi error/observability.** Jangan menyimpan raw provider body atau isi transcript ke log secara default. Evaluasi pesan exception sebelum memperluas logging.
 6. **Default akun seeder.** AdminUserSeeder ditujukan untuk local development; credential contoh tidak layak digunakan sebagai bootstrap produksi.
 

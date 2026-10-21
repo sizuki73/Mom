@@ -107,7 +107,7 @@ Usulkan pencatatan meeting/run/chunk ID, stage, status, attempt, durasi, provide
 | Topik | Yang perlu diputuskan sebelum delivery | Status |
 |---|---|---|
 | Storage | Local/NAS/object storage, akses FFmpeg, shared visibility antar worker | Accepted — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md): disk `local`, prefix `chunks/{run_id}/` |
-| Retensi | Audio asli, chunk, transcript, output, backup; dampak playback dan recovery | Accepted sebagian — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md): audio asli tetap dihapus setelah sukses; retensi audio untuk playback Fase 2 masih perlu ADR lanjutan |
+| Retensi | Audio asli, chunk, transcript, output, backup; dampak playback dan recovery | Accepted sebagian — [ADR 0001](adr/0001-storage-dan-retensi-artefak.md): audio asli dihapus setelah konversi; [ADR 0009](adr/0009-retensi-audio-90-hari.md): MP3 playback dihapus setelah 90 hari; retensi backup belum diputuskan |
 | Run/chunk identity dan state | Identitas run, klaim chunk, pemetaan state ke enum `meetings` | Accepted — [ADR 0002](adr/0002-identitas-run-chunk-dan-state.md) |
 | Queue/concurrency | Batas per user/provider, locking/lease, retry_after, restart grace period | Belum diputuskan |
 | Overlap | Besar overlap dan algoritme merge berdasarkan corpus representatif | Belum diputuskan |

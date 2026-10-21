@@ -16,3 +16,4 @@ Artisan::command('inspire', function () {
  */
 Schedule::command('mom:recover-transcriptions')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('mom:prune-chunk-artifacts')->dailyAt('03:15')->withoutOverlapping();
+Schedule::command('mom:prune-meeting-audio')->dailyAt('03:30')->withoutOverlapping();

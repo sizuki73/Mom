@@ -58,8 +58,9 @@ Penjadwalan otomatis (butuh cron `* * * * * php artisan schedule:run`):
 |---|---|
 | `mom:recover-transcriptions` | Setiap 10 menit |
 | `mom:prune-chunk-artifacts` | Setiap hari pukul 03:15 |
+| `mom:prune-meeting-audio` | Setiap hari pukul 03:30 |
 
-Tanpa cron, kedua perintah tetap dapat dijalankan manual. Lihat [ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md).
+Tanpa cron, ketiga perintah tetap dapat dijalankan manual. Lihat [ADR 0006](adr/0006-retensi-artefak-dan-penjadwalan-recovery.md) dan [ADR 0009](adr/0009-retensi-audio-90-hari.md).
 
 ## Retry chunk yang gagal
 
@@ -101,14 +102,25 @@ Dengan `FILESYSTEM_DISK=local`:
 
 | Artefak | Lokasi relatif disk local | Lifecycle aktual |
 |---|---|---|
-| Upload asli | `uploads/meetings/` | Disimpan saat upload; dihapus setelah transcript sukses disimpan |
+| Upload asli | `uploads/meetings/` | Disimpan saat upload; dihapus otomatis setelah konversi MP3 berhasil |
+| Audio MP3 | `uploads/meetings/{id}.mp3` | Hasil konversi 64 kbps mono 16 kHz; dipakai untuk STT/playback; dihapus otomatis setelah 90 hari |
 | Chunk terpotong | `chunks/{run_id}/` | Dibuat untuk file besar; dihapus finalizer setelah run terminal |
 | Transcript | `meetings.transcript` | Ditulis satu kali oleh finalizer (jalur chunk) atau langsung (jalur inline) |
 | PDF | `pdfs/mom-{id}.pdf` | Dibuat saat generasi; dihapus saat meeting dihapus melalui controller |
 
-Root local adalah `storage/app/private`. Pada exception biasa, cleanup segment tetap berjalan; hard kill/power loss dapat meninggalkan temporary files. Penghapusan audio asli setelah STT berarti kegagalan LLM berikutnya dapat menyisakan transcript tanpa audio asli.
+Root local adalah `storage/app/private`. Pada exception biasa, cleanup segment tetap berjalan; hard kill/power loss dapat meninggalkan temporary files.
 
-Upload pengganti menghapus path audio lama. Penghapusan user memakai cascade database; belum ada cleanup file yang setara dengan `MomController::destroy()`. Retensi terjadwal dan orphan sweep belum diterapkan.
+Upload pengganti menghapus path audio lama. Penghapusan user memakai cascade database; belum ada cleanup file yang setara dengan `MomController::destroy()`. Retensi audio MP3 90 hari (`mom:prune-meeting-audio`, 03:30) dan sweep staging/chunk (`mom:prune-chunk-artifacts`, 03:15) sudah terjadwal; inventory orphan menyeluruh belum ada.
+
+## Perintah pemeliharaan
+
+| Perintah | Fungsi |
+|---|---|
+| `mom:recover-transcriptions` | Kembalikan chunk menggantung ke antrean dan finalisasi run yang lengkap (setiap 10 menit) |
+| `mom:prune-chunk-artifacts` | Hapus artefak chunk terminal/orphan dan staging unggahan >24 jam (03:15) |
+| `mom:prune-meeting-audio` | Hapus MP3 hasil konversi yang lebih tua dari 90 hari; transcript/markdown/PDF tetap (03:30) |
+
+Semua mendukung `--dry-run` bila tersedia; lihat `php artisan schedule:list`.
 
 ## Queue dan timeout
 

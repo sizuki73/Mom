@@ -33,7 +33,7 @@ Sumber dependency: [composer.json](../composer.json), [composer.lock](../compose
 - Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user. Kolom API key menampilkan 20 digit awal key yang tersimpan (key yang lebih pendek dari 20 karakter tidak menampilkan prefix agar key utuh tidak bocor); key tidak pernah hilang saat provider diganti. Kolom dikosongkan saat diklik agar paste key baru tersimpan utuh, dan backend menolak key yang ditempel di belakang prefix lama.
 - Pencarian model chat dan STT pada modal Pengaturan AI: kolom pencarian muncul saat dropdown model diaktifkan, menyaring daftar dan menampilkan jumlah model yang cocok.
 - OpenRouter STT: discovery berbasis output modality dan uji transkripsi mini.
-- Audio asli dipertahankan setelah transkripsi sukses; pemutar audio di panel dokumen memutar rekaman, dan segmen transkrip bertimestamp disorot mengikuti posisi playback.
+- Audio sumber dikonversi ke MP3 64 kbps mono 16 kHz lewat `ConvertMeetingAudio`; setelah konversi berhasil, berkas sumber otomatis dihapus dan `audio_source_path` dikosongkan. MP3 dipertahankan untuk playback dan pemutar audio di panel dokumen dapat memutar rekaman; segmen transkrip bertimestamp disorot mengikuti posisi playback. MP3 yang lebih tua dari 90 hari dihapus otomatis oleh `mom:prune-meeting-audio` (jadwal 03:30), tanpa menghapus transcript/markdown/PDF.
 
 Rincian route, batas fitur, serta test pemilik: [Feature Map](08_FEATURE_MAP.md).
 
@@ -48,7 +48,7 @@ Status database sekarang: `draft`, `converting`, `queued`, `transcribing`, `gene
 
 ## Batas reliabilitas
 
-- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, finalizer idempoten, dan sweep artefak orphan. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Recovery chunk menggantung dan sweep artefak berjalan otomatis bila cron `schedule:run` diaktifkan.
+- Audio besar sudah diproses per chunk dengan manifest persisten: klaim atomik, retry per chunk, finalizer idempoten, dan sweep artefak orphan. Chunk yang gagal dapat dicoba ulang lewat `POST /mom/{meeting}/retry-transcription` (maks 3 percobaan per chunk). Recovery chunk menggantung, sweep artefak/staging, dan retensi audio 90 hari berjalan otomatis bila cron `schedule:run` diaktifkan.
 - MoM masih memakai seluruh transcript dalam satu alur LLM. Markdown parsial dipertahankan saat generation dilanjutkan, tetapi belum menjadi checkpoint generasi yang andal (belum ada versioning, dan kelanjutan model masih bergantung pada perilaku provider).
 - `tries=2` bukan jaminan retry HTTP 429/5xx pada jalur inline. Lihat klasifikasi error di [Audio Transcription](04_AUDIO_TRANSCRIPTION.md). — **Diperbarui:** error transient (429, 5xx) kini di-retry dengan batas 3 percobaan dan backoff 10/30/60 detik; error 4xx lain langsung gagal.
 - Base URL provider divalidasi saat disimpan dan saat dipakai; alamat privat/metadata ditolak, router lokal diizinkan ([ADR 0005](adr/0005-validasi-base-url-provider.md)).
@@ -56,7 +56,7 @@ Status database sekarang: `draft`, `converting`, `queued`, `transcribing`, `gene
 
 ## Hasil verifikasi terbaru
 
-Audit lokal menjalankan `php artisan test`: **320 lulus, 1503 assertions** (revisi 21 Oktober 2026 setelah konversi audio, ekspor Word, dan penamaan berkas unduhan). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 56 route.
+Audit lokal menjalankan `php artisan test`: **330 lulus, 1533 assertions** (revisi 21 Oktober 2026 setelah retensi audio 90 hari). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 56 route.
 
 Bukti lengkap dan batasnya ada di [Initial Audit](audits/INITIAL_AUDIT.md). Hasil ini tidak membuktikan ketahanan restart worker, performa audio panjang, kualitas AI, atau kesehatan server live.
 

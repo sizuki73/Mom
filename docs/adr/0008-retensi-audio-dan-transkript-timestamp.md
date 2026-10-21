@@ -1,7 +1,7 @@
 # ADR 0008 — Retensi audio asli dan transkript bertimestamp
 
 - Status keputusan: Accepted
-- Status implementasi: diterapkan (2026-10-20) - retensi audio, tabel `meeting_transcript_segments`, endpoint audio & segmen, dan pemutar audio di UI. Sorotan segmen yang mengikuti playback belum.
+- Status implementasi: diterapkan (2026-10-20) - retensi audio, tabel `meeting_transcript_segments`, endpoint audio & segmen, dan pemutar audio di UI. Sorotan segmen yang mengikuti playback belum. Retensi audio tanpa batas digantikan sebagian oleh [ADR 0009](0009-retensi-audio-90-hari.md) (MP3 dihapus setelah 90 hari).
 - Tanggal dibuat: 2026-10-20
 - Tanggal diterima: 2026-10-20
 - Baseline source: `master` / `ea80b98`
@@ -70,6 +70,8 @@ Batas penting dari spesifikasi OpenRouter: `verbose_json` dengan timestamp **han
 ## Keputusan
 
 **Retensi audio.** Audio asli **dipertahankan** setelah transkripsi sukses. Ini amends [ADR 0001](0001-storage-dan-retensi-artefak.md): audio tidak lagi dihapus otomatis.
+
+> **Direvisi 2026-10-21:** retensi tanpa batas digantikan sebagian oleh [ADR 0009](0009-retensi-audio-90-hari.md). Audio sumber tetap dihapus setelah konversi MP3 berhasil; MP3 hasil konversi dihapus otomatis setelah 90 hari.
 
 Konsekuensi dan pengaman:
 
