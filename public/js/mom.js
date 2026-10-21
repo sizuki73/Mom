@@ -12,7 +12,6 @@ let currentMeetingStatus = null; // status server terakhir yang diketahui
 let submittedTranscript = null;  // transkrip yang dikirim saat generate (patokan isi #transkrip)
 let controller = null;
 let rawMarkdown = "";
-let namaFile = "MoM";
 let transcriptSegments = [];      // segmen transkrip bertimestamp (isi meeting aktif)
 let activeSegmentIndex = -1;     // indeks segmen yang sedang disorot
 
@@ -57,8 +56,10 @@ const els = {
   downloadBtn: document.getElementById('downloadBtn'),
   printBtn: document.getElementById('printBtn'),
   downloadPdfBtn: document.getElementById('downloadPdfBtn'),
+  downloadDocxBtn: document.getElementById('downloadDocxBtn'),
   transcribeAudioBtn: document.getElementById('transcribeAudioBtn'),
   retryTranscriptionBtn: document.getElementById('retryTranscriptionBtn'),
+  continueToMomBtn: document.getElementById('continueToMomBtn'),
   toast: document.getElementById('toast'),
 };
 
@@ -287,6 +288,131 @@ function apiUpload(url, file, options = {}) {
 
     xhr.send(fd);
   });
+}
+
+/**
+ * Kirim FormData lewat fetch (body FormData, bukan objek).
+ *
+ * Dipakai untuk unggahan bertahap: setiap bagian dikirim sebagai permintaan
+ * sendiri. Error mengikuti semantik apiFetch: 401 → /login, non-2xx → ApiError.
+ */
+async function apiUploadMultipart(url, formData, options = {}) {
+  const init = {
+    method: 'POST',
+    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN },
+    body: formData,
+  };
+
+  if (options.signal) {
+    init.signal = options.signal;
+  }
+
+  let res;
+
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    const message = 'Tidak dapat terhubung ke server.';
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, 0);
+  }
+
+  if (res.status === 401 || (res.redirected && res.url.indexOf('/login') !== -1)) {
+    window.location.href = '/login';
+    throw new ApiError('Sesi Anda berakhir.', 401);
+  }
+
+  let data = null;
+  const contentType = res.headers.get('content-type') || '';
+
+  if (contentType.indexOf('application/json') !== -1) {
+    try { data = await res.json(); } catch (e) { data = null; }
+  }
+
+  if (!res.ok) {
+    const message = messageFromPayload(res.status, data);
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, res.status);
+  }
+
+  if (data && data.success === false) {
+    const message = data.message || 'Permintaan gagal.';
+    if (!options.silent) setNotice(esc(message), 'error');
+    throw new ApiError(message, res.status);
+  }
+
+  return data;
+}
+
+/**
+ * Unggah audio secara bertahap (chunked upload).
+ *
+ * Berkas dipecah menjadi bagian 5 MB lalu dikirim satu per satu. Ini membuat
+ * unggahan berkas besar:
+ * - tidak terpaku batas `post_max_size` per permintaan;
+ * - dapat diulang bila koneksi terputus (bagian yang sama dikirim ulang);
+ * - menampilkan progres yang akurat.
+ *
+ * options: { onProgress(fraction 0..1), onPhase(text), signal, fields }.
+ */
+function apiUploadChunked(url, completeUrl, file, options = {}) {
+  const CHUNK_BYTES = 5 * 1024 * 1024;
+  const uploadId = (crypto.randomUUID
+    ? crypto.randomUUID()
+    : 'u' + Date.now().toString(16) + Math.random().toString(16).slice(2));
+
+  const total = file.size;
+  const totalChunks = Math.max(1, Math.ceil(total / CHUNK_BYTES));
+  let sent = 0;
+
+  function uploadChunk(index) {
+    const start = index * CHUNK_BYTES;
+    const end = Math.min(total, start + CHUNK_BYTES);
+    const blob = file.slice(start, end);
+
+    const fd = new FormData();
+    fd.append('upload_id', uploadId);
+    fd.append('chunk', blob, 'chunk-' + index + '.bin');
+
+    return apiUploadMultipart('/mom/audio/chunk', fd, options).then(function () {
+      sent = end;
+
+      if (options.onProgress) {
+        options.onProgress(total > 0 ? sent / total : 1);
+      }
+
+      if (index + 1 < totalChunks) {
+        return uploadChunk(index + 1);
+      }
+
+      if (options.onPhase) {
+        options.onPhase('Menyelesaikan unggahan…');
+      }
+
+      const fd2 = new FormData();
+      fd2.append('upload_id', uploadId);
+      fd2.append('filename', file.name || 'audio.bin');
+
+      const fields = options.fields || {};
+
+      Object.keys(fields).forEach(function (key) {
+        const value = fields[key];
+
+        if (value !== null && value !== undefined && value !== '') {
+          fd2.append(key, value);
+        }
+      });
+
+      return apiUploadMultipart(completeUrl, fd2, options);
+    });
+  }
+
+  if (options.onPhase) {
+    options.onPhase('Mengunggah ' + formatBytes(total) + '…');
+  }
+
+  return uploadChunk(0);
 }
 
 /* ---------- Pengaturan (settings) ---------- */
@@ -1196,21 +1322,32 @@ const tpModal = (function () {
 
 function buildMeetingFormData() {
   const fd = new FormData();
-  const put = (key, value) => { if (value !== null && value !== undefined && value !== '') fd.append(key, value); };
-  put('title', els.nama.value.trim());
-  put('meeting_date', els.tanggalInput.value);
-  put('location', els.lokasi.value.trim());
-  put('leader', els.pemimpin.value.trim());
-  put('notetaker', els.notulen.value.trim());
-  put('participants', els.peserta.value);
-  put('agenda', els.agenda.value);
-  put('start_time', els.waktuMulai.value.trim());
-  put('end_time', els.waktuSelesai.value.trim());
-  put('duration', els.waktuDurasi.value.trim());
-  put('transcript', els.transkrip.value);
+  const fields = meetingFields();
+
+  Object.keys(fields).forEach(function (key) {
+    if (fields[key] !== '') fd.append(key, fields[key]);
+  });
+
   const audio = recEls.audioFile && recEls.audioFile.files && recEls.audioFile.files[0];
   if (audio) fd.append('audio', audio);
   return fd;
+}
+
+/** Nilai field meeting sebagai objek biasa (dipakai juga oleh unggah bertahap). */
+function meetingFields() {
+  return {
+    title: els.nama.value.trim(),
+    meeting_date: els.tanggalInput.value,
+    location: els.lokasi.value.trim(),
+    leader: els.pemimpin.value.trim(),
+    notetaker: els.notulen.value.trim(),
+    participants: els.peserta.value,
+    agenda: els.agenda.value,
+    start_time: els.waktuMulai.value.trim(),
+    end_time: els.waktuSelesai.value.trim(),
+    duration: els.waktuDurasi.value.trim(),
+    transcript: els.transkrip.value,
+  };
 }
 
 async function generate() {
@@ -1241,12 +1378,29 @@ async function generate() {
 
   let meetingId = null;
   try {
-    const data = await apiFetch('/mom/generate', {
-      method: 'POST',
-      body: buildMeetingFormData(),
-      signal: controller.signal,
-    });
-    meetingId = data && data.meeting_id;
+    if (hasAudio) {
+      // Audio diunggah bertahap; file besar tidak terpaku batas ukuran POST.
+      const file = recEls.audioFile.files[0];
+      const fields = meetingFields();
+      fields.follow_up = 'generate';
+
+      const data = await apiUploadChunked('/mom/generate', '/mom/audio/upload/complete', file, {
+        onProgress: function (fraction) { tpBar.setPct(fraction * TP.UPLOAD_MAX); },
+        onPhase: function (text) { setRunUi(text, GENERATING_PLACEHOLDER); },
+        signal: controller.signal,
+        fields: fields,
+      });
+
+      meetingId = data && data.meeting_id;
+    } else {
+      const data = await apiFetch('/mom/generate', {
+        method: 'POST',
+        body: buildMeetingFormData(),
+        signal: controller.signal,
+      });
+
+      meetingId = data && data.meeting_id;
+    }
   } catch (e) {
     controller = null;
     tpModal.close();
@@ -1274,6 +1428,67 @@ async function generate() {
 }
 els.generateBtn.addEventListener('click', generate);
 
+/**
+ * Lanjutkan ke MoM dari meeting yang sudah ditranskripsi.
+ * Memanggil POST /mom/{meeting}/generate (bukan membuat meeting baru).
+ */
+async function continueToMom(meetingId) {
+  if (!backendReady) {
+    setNotice('Fitur AI belum dikonfigurasi…', 'warn');
+    return;
+  }
+  if (pollRun) {
+    setNotice('Masih ada proses yang berjalan — tekan Hentikan atau tunggu sampai selesai.', 'warn');
+    return;
+  }
+  setNotice('', null);
+  tpBar.reset();
+  tpBar.show();
+  tpModal.open('generate');
+
+  rawMarkdown = '';
+  submittedTranscript = els.transkrip.value;
+  controller = new AbortController();
+  setRunUi('Menyusun MoM…', GENERATING_PLACEHOLDER);
+
+  try {
+    const data = await apiFetch('/mom/' + meetingId + '/generate', {
+      method: 'POST',
+      body: buildMeetingFormData(),
+      signal: controller.signal,
+    });
+
+    meetingId = data && data.meeting_id;
+  } catch (e) {
+    controller = null;
+    tpModal.close();
+    els.statusDot.className = 'dot';
+    els.statusText.textContent = e.name === 'AbortError' ? 'Dihentikan' : 'Gagal menyusun MoM';
+    els.generateBtn.style.display = 'inline-flex';
+    els.stopBtn.style.display = 'none';
+    if (els.continueToMomBtn) els.continueToMomBtn.style.display = 'none';
+    return;
+  }
+  controller = null;
+
+  if (!meetingId) {
+    tpModal.close();
+    els.statusDot.className = 'dot';
+    els.statusText.textContent = 'Gagal menyusun MoM';
+    els.generateBtn.style.display = 'inline-flex';
+    els.stopBtn.style.display = 'none';
+    if (els.continueToMomBtn) els.continueToMomBtn.style.display = 'none';
+    setNotice(esc('Server tidak mengembalikan ID meeting.'), 'error');
+    return;
+  }
+
+  currentMeetingId = meetingId;
+  currentMeetingStatus = null;
+  // Hide "Lanjutkan ke MoM" button since we're now in generate mode
+  if (els.continueToMomBtn) els.continueToMomBtn.style.display = 'none';
+  startPolling(meetingId, 'generate', submittedTranscript, false);
+}
+
 /* ---------- Polling status pipeline (GET /mom/{id}/status tiap 1500 ms) ---------- */
 let pollTimer = null;
 let pollRun = null;
@@ -1297,6 +1512,7 @@ function endRun(run, statusText, dotClass) {
   els.statusText.textContent = statusText;
   els.generateBtn.style.display = 'inline-flex';
   els.stopBtn.style.display = 'none';
+  if (els.continueToMomBtn) els.continueToMomBtn.style.display = 'none';
   controller = null;
   if (run.mode === 'transcribe' || run.mode === 'generate') {
     if (dotClass.indexOf('done') !== -1) {
@@ -1333,6 +1549,17 @@ function shouldApplyTranscript(run, st) {
 function handlePollStatus(run, st) {
   if (pollRun !== run) return;
   currentMeetingStatus = st.status;
+
+  if (st.status === 'converting') {
+    els.statusDot.className = 'dot live';
+    els.statusText.textContent = st.progress_note || 'Mengonversi audio ke MP3…';
+    if (run.mode === 'transcribe' || run.mode === 'generate') {
+      tpBar.show();
+      if (typeof st.progress_percent === 'number') { tpBar.setPct(st.progress_percent * TP.UPLOAD_MAX / 100); }
+      else { tpBar.setPct(TP.QUEUE); }
+    }
+    return;
+  }
 
   if (st.status === 'queued') {
     els.statusDot.className = 'dot live';
@@ -1380,6 +1607,13 @@ function handlePollStatus(run, st) {
       endRun(run, 'Transkripsi selesai — periksa kolom Transkrip.', 'dot done');
       showToast('Transkripsi selesai');
       showAudioPlayer(run.id);
+      // Clear audio file input so "Membuat MoM" doesn't re-upload
+      if (recEls.audioFile) recEls.audioFile.value = '';
+      // Show "Lanjutkan ke MoM" button
+      if (els.continueToMomBtn) {
+        els.continueToMomBtn.style.display = 'inline-flex';
+        els.continueToMomBtn.onclick = () => continueToMom(run.id);
+      }
       return;
     }
     // Upload selesai, menunggu worker menjalankan job STT (status masih draft).
@@ -1397,6 +1631,7 @@ function handlePollStatus(run, st) {
     if (st.markdown) { rawMarkdown = st.markdown; renderMarkdown(rawMarkdown); }
     if (shouldApplyTranscript(run, st)) applyTranscript(st.transcript);
     els.downloadPdfBtn.disabled = false;
+    els.downloadDocxBtn.disabled = false;
     endRun(run, 'MoM selesai disusun', 'dot done');
     if (run.mode === 'generate') saveCurrentToHistory(true);
     showAudioPlayer(run.id);
@@ -1523,8 +1758,9 @@ els.transcribeAudioBtn.addEventListener('click', async () => {
   tpModal.open('transcribe');
 
   try {
-    const data = await apiUpload('/mom/transcribe', file, {
+    const data = await apiUploadChunked('/mom/transcribe', '/mom/audio/upload/complete', file, {
       onProgress: function (fraction) { tpBar.setPct(fraction * TP.UPLOAD_MAX); },
+      onPhase: function (text) { setRunUi(text, TRANSCRIBING_PLACEHOLDER); },
       signal: controller.signal,
     });
     controller = null;
@@ -1604,13 +1840,61 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/* ---------- Nama berkas unduhan ---------- */
+/**
+ * Nama dasar berkas: {Nama Meeting}-{ddmmyyyy} atau MoM-{ddmmyyyy}.
+ * Tanggal diambil dari isian "Tanggal Meeting" (format input: yyyy-mm-dd).
+ */
+function buildFileBaseName() {
+  const title = (els.nama.value || '')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const rawDate = (els.tanggalInput.value || '').trim();
+  let date = '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+  if (match) {
+    date = match[3] + match[2] + match[1];
+  } else if (rawDate) {
+    const parsed = new Date(rawDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      date = String(parsed.getDate()).padStart(2, '0')
+        + String(parsed.getMonth() + 1).padStart(2, '0')
+        + parsed.getFullYear();
+    }
+  }
+  if (!date) {
+    const now = new Date();
+    date = String(now.getDate()).padStart(2, '0')
+      + String(now.getMonth() + 1).padStart(2, '0')
+      + now.getFullYear();
+  }
+
+  const base = title ? title + '-' + date : 'MoM-' + date;
+
+  return base.slice(0, 180);
+}
+
 els.downloadBtn.addEventListener('click', async () => {
   if (!rawMarkdown) return;
-  const filename = (namaFile.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) || 'MoM') + '.md';
+  const filename = buildFileBaseName() + '.md';
   downloadBlob(new Blob([rawMarkdown], { type: 'text/markdown;charset=utf-8' }), filename);
   showToast('File diunduh');
 });
-els.printBtn.addEventListener('click', () => window.print());
+els.printBtn.addEventListener('click', () => {
+  const originalTitle = document.title;
+  const restoreTitle = () => {
+    document.title = originalTitle;
+    window.removeEventListener('afterprint', restoreTitle);
+  };
+
+  // Nama default "Save as PDF" mengikuti judul dokumen di sebagian browser.
+  document.title = buildFileBaseName();
+  window.addEventListener('afterprint', restoreTitle);
+  window.print();
+  setTimeout(restoreTitle, 5 * 60 * 1000);
+});
 
 /* ---------- Bagikan PDF / Email / WhatsApp ---------- */
 async function generateMomPdfBlob() {
@@ -1629,7 +1913,7 @@ async function generateMomPdfBlob() {
   try {
     const opts = {
       margin: 28,
-      filename: (namaFile || 'MoM') + '.pdf',
+      filename: buildFileBaseName() + '.pdf',
       html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
       jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' },
       pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
@@ -1658,7 +1942,7 @@ async function sharePdf() {
     return;
   }
 
-  const filename = (namaFile.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) || 'MoM') + '.pdf';
+  const filename = buildFileBaseName() + '.pdf';
   const file = new File([blob], filename, { type: 'application/pdf' });
 
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1701,7 +1985,7 @@ els.downloadPdfBtn.addEventListener('click', async () => {
   btn.textContent = 'Menyiapkan PDF…';
   try {
     const blob = await generateMomPdfBlob();
-    const filename = (namaFile.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) || 'MoM') + '.pdf';
+    const filename = buildFileBaseName() + '.pdf';
     downloadBlob(blob, filename);
     showToast('PDF diunduh');
   } catch (e) {
@@ -1710,6 +1994,17 @@ els.downloadPdfBtn.addEventListener('click', async () => {
     btn.disabled = !serverDone;
     btn.textContent = originalLabel;
   }
+});
+
+els.downloadDocxBtn.addEventListener('click', async () => {
+  if (els.downloadDocxBtn.disabled) return;
+  const serverDone = currentMeetingId && currentMeetingStatus === 'done';
+  if (serverDone) {
+    window.location.href = '/mom/' + currentMeetingId + '/docx';
+    return;
+  }
+  if (!rawMarkdown.trim()) { showToast('Belum ada MoM untuk diunduh'); return; }
+  showToast('Unduh Word hanya tersedia setelah MoM selesai diproses server.');
 });
 
 document.getElementById('emailBtn').addEventListener('click', () => {
@@ -1890,10 +2185,10 @@ function openMeetingDetail(m) {
 
   els.docToolbar.style.display = 'flex';
   els.downloadPdfBtn.disabled = !(m.status === 'done' && m.pdf_path);
+  els.downloadDocxBtn.disabled = !(m.status === 'done' && m.markdown);
   const statusUi = HISTORY_STATUS_TEXT[m.status] || ['dot', m.status || ''];
   els.statusDot.className = statusUi[0];
   els.statusText.textContent = 'Dibuka dari riwayat — ' + statusUi[1].toLowerCase();
-  namaFile = 'MoM - ' + (m.title || 'Meeting');
 
   if (m.status === 'failed' && m.error_message) setNotice(esc(m.error_message), 'error');
   updateRetryButton(m.transcription);
@@ -2254,7 +2549,6 @@ function resetForm() {
   if (pollRun) endRun(pollRun, 'Dihentikan', 'dot');
   tpBar.reset();
   rawMarkdown = '';
-  namaFile = 'MoM';
   currentMeetingId = null;
   currentMeetingStatus = null;
   submittedTranscript = null;
@@ -2557,9 +2851,10 @@ const docFileInputEl = document.getElementById('docFileInput');
 let pendingDocFiles = [];
 
 function formatBytes(bytes) {
-  if (bytes < 1024) return bytes + ' B';
+  if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
 }
 
 function renderPendingList() {

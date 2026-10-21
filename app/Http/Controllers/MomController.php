@@ -4,13 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\NineRouterException;
 use App\Http\Requests\StoreMeetingRequest;
+use App\Jobs\ConvertMeetingAudio;
 use App\Jobs\GenerateMeetingMinutes;
-use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\TranscriptionChunk;
 use App\Models\TranscriptionRun;
 use App\Models\TranscriptSegment;
+use App\Services\ChunkedUploadStore;
 use App\Services\ChunkRetry;
 use App\Services\NineRouterClient;
 use Illuminate\Http\Client\ConnectionException;
@@ -18,8 +19,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
+use PhpOffice\PhpWord\Style\ListItem;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -87,6 +94,335 @@ class MomController extends Controller
     }
 
     /**
+     * Generate MoM untuk meeting yang sudah ada (mis. setelah transkripsi selesai).
+     * Menggunakan audio_path yang sudah ada, tidak butuh upload ulang.
+     */
+    public function generateFromExisting(Request $request, Meeting $meeting): JsonResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+
+        $user = $request->user();
+
+        if (! AiSetting::forUser($user)->hasValidConfig()) {
+            return response()->json(['message' => 'Pilih model di Pengaturan AI'], 422);
+        }
+
+        if ($meeting->status === 'generating' || $meeting->status === 'done') {
+            return response()->json(['message' => 'Proses MoM sudah berjalan atau selesai.'], 422);
+        }
+
+        // Update field dari form (kecuali audio)
+        $data = Arr::except($request->validated(), 'audio');
+        $meeting->fill($data);
+
+        // Jika sudah ada audio_path, langsung queue generate; jika hanya audio_source_path, queue convert dulu.
+        if ($meeting->audio_path) {
+            $meeting->status = 'queued';
+            $meeting->follow_up = 'generate';
+            $meeting->progress_note = 'Menunggu antrean…';
+            $meeting->save();
+
+            GenerateMeetingMinutes::dispatch($meeting->id);
+        } elseif ($meeting->audio_source_path) {
+            $meeting->status = 'converting';
+            $meeting->follow_up = 'generate';
+            $meeting->progress_note = 'Menunggu konversi audio…';
+            $meeting->save();
+
+            ConvertMeetingAudio::dispatch($meeting->id);
+        } else {
+            return response()->json(['message' => 'Tidak ada audio untuk diproses.'], 422);
+        }
+
+        return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
+     * Unduh MoM sebagai MS Word (.docx).
+     */
+    public function downloadDocx(Request $request, Meeting $meeting): BinaryFileResponse
+    {
+        abort_unless($meeting->isVisibleTo($request->user()), 404);
+        abort_unless($meeting->markdown, 404, 'MoM belum dibuat.');
+
+        $filename = $this->downloadName($meeting, 'docx');
+        $path = storage_path('app/private/pdfs/mom-'.$meeting->id.'-'.Str::random(8).'.docx');
+
+        // Ensure directory exists
+        if (! is_dir(dirname($path))) {
+            @mkdir(dirname($path), 0755, true);
+        }
+
+        // Use simple plain-text DOCX generation (most reliable)
+        try {
+            $this->buildDocxFromMarkdown((string) $meeting->markdown, $path);
+            $this->assertValidDocx($path);
+
+            return response()->download($path, $filename)->deleteFileAfterSend(true);
+        } catch (\Throwable $e) {
+            Log::error('DOCX generation failed', [
+                'meeting_id' => $meeting->id,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+            throw new RuntimeException('Gagal membuat file Word: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Bangun DOCX dari markdown MoM.
+     *
+     * PhpWord menulis teks lewat writeRaw() secara default (output escaping mati),
+     * sehingga karakter seperti <, >, dan & merusak word/document.xml. Escaping
+     * diaktifkan dan semua teks dinormalisasi sebelum ditulis.
+     */
+    private function buildDocxFromMarkdown(string $markdown, string $path): void
+    {
+        Settings::setOutputEscapingEnabled(true);
+
+        $docx = new PhpWord;
+        $docx->setDefaultFontName('Calibri');
+        $docx->setDefaultFontSize(11);
+        $section = $docx->addSection();
+
+        $lines = preg_split('/\r\n|\r|\n/', $markdown) ?: [];
+        $count = count($lines);
+        $index = 0;
+
+        while ($index < $count) {
+            $trimmed = trim($lines[$index]);
+
+            if ($trimmed === '') {
+                $index++;
+
+                continue;
+            }
+
+            // Tabel markdown (header + baris pemisah).
+            if (str_starts_with($trimmed, '|') && $index + 1 < $count && $this->isTableSeparator($lines[$index + 1])) {
+                $index = $this->addMarkdownTable($section, $lines, $index);
+
+                continue;
+            }
+
+            if (preg_match('/^(#{1,6})\s+(.*)$/', $trimmed, $matches)) {
+                $text = $this->normalizeDocxText($matches[2]);
+                if ($text !== '') {
+                    $size = match (strlen($matches[1])) {
+                        1 => 16,
+                        2 => 14,
+                        3 => 12,
+                        default => 11,
+                    };
+                    $section->addText($text, ['bold' => true, 'size' => $size]);
+                }
+                $index++;
+
+                continue;
+            }
+
+            if (preg_match('/^([-*_])\1{2,}$/', $trimmed)) {
+                $section->addTextBreak();
+                $index++;
+
+                continue;
+            }
+
+            if (preg_match('/^[-*+]\s+(.*)$/', $trimmed, $matches)) {
+                $text = $this->normalizeDocxText($matches[1]);
+                if ($text !== '') {
+                    $section->addListItem($text);
+                }
+                $index++;
+
+                continue;
+            }
+
+            if (preg_match('/^\d+[.)]\s+(.*)$/', $trimmed, $matches)) {
+                $text = $this->normalizeDocxText($matches[1]);
+                if ($text !== '') {
+                    $section->addListItem($text, 0, null, ['listType' => ListItem::TYPE_NUMBER]);
+                }
+                $index++;
+
+                continue;
+            }
+
+            $text = $this->normalizeDocxText(ltrim($trimmed, '> '));
+            if ($text !== '') {
+                $section->addText($text);
+            }
+            $index++;
+        }
+
+        $writer = IOFactory::createWriter($docx, 'Word2007');
+        $writer->save($path);
+
+        if (! is_file($path) || filesize($path) === 0) {
+            throw new RuntimeException('File DOCX kosong setelah ditulis.');
+        }
+    }
+
+    /**
+     * Tambahkan tabel markdown mulai baris $start; kembalikan indeks baris berikutnya.
+     *
+     * @param  array<int, string>  $lines
+     */
+    private function addMarkdownTable(object $section, array $lines, int $start): int
+    {
+        $rows = [];
+        $index = $start;
+        $count = count($lines);
+
+        while ($index < $count && str_starts_with(trim($lines[$index]), '|')) {
+            if (! $this->isTableSeparator($lines[$index])) {
+                $rows[] = $this->splitTableRow($lines[$index]);
+            }
+            $index++;
+        }
+
+        if ($rows === []) {
+            return $index;
+        }
+
+        $columnCount = max(array_map('count', $rows));
+        if ($columnCount < 1) {
+            return $index;
+        }
+
+        $table = $section->addTable([
+            'borderSize' => 6,
+            'borderColor' => '999999',
+            'cellMargin' => 80,
+        ]);
+
+        $cellWidth = max(1200, intdiv(9000, $columnCount));
+
+        foreach ($rows as $rowIndex => $cells) {
+            $table->addRow();
+            $cells = array_pad($cells, $columnCount, '');
+
+            foreach ($cells as $cell) {
+                $cellObject = $table->addCell($cellWidth);
+                $text = $this->normalizeDocxText($cell);
+
+                foreach (explode("\n", $text) as $paragraph) {
+                    $paragraph = trim($paragraph);
+                    if ($paragraph === '') {
+                        continue;
+                    }
+                    $cellObject->addText(
+                        $paragraph,
+                        $rowIndex === 0 ? ['bold' => true] : []
+                    );
+                }
+            }
+        }
+
+        $section->addTextBreak();
+
+        return $index;
+    }
+
+    /**
+     * @param  array<int, string>  $lines
+     */
+    private function isTableSeparator(string $line): bool
+    {
+        $trimmed = trim($line);
+
+        if ($trimmed === '' || ! str_contains($trimmed, '-')) {
+            return false;
+        }
+
+        return (bool) preg_match('/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/', $trimmed);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function splitTableRow(string $line): array
+    {
+        $trimmed = trim($line);
+        $trimmed = trim($trimmed, '|');
+
+        $cells = preg_split('/(?<!\\\\)\|/', $trimmed) ?: [];
+
+        return array_map(
+            static fn (string $cell): string => str_replace('\\|', '|', trim($cell)),
+            $cells
+        );
+    }
+
+    /**
+     * Normalisasi teks agar aman ditulis ke XML Word.
+     */
+    private function normalizeDocxText(string $text): string
+    {
+        $text = preg_replace('/<br\s*\/?>/i', "\n", $text) ?? $text;
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace('/<\/?(p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6])\b[^>]*>/i', "\n", $text) ?? $text;
+        $text = strip_tags($text);
+
+        $text = preg_replace('/!\[([^\]]*)\]\([^)]*\)/', '$1', $text) ?? $text;
+        $text = preg_replace('/\[([^\]]+)\]\([^)]*\)/', '$1', $text) ?? $text;
+        $text = preg_replace('/`([^`]*)`/', '$1', $text) ?? $text;
+        $text = preg_replace('/(\*\*|__)(.*?)\1/s', '$2', $text) ?? $text;
+        $text = preg_replace('/(\*|_)(?!\s)(.*?)(?<!\s)\1/s', '$2', $text) ?? $text;
+
+        $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $text) ?? $text;
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $text = preg_replace('/[ \t]+/', ' ', $text) ?? $text;
+        $text = preg_replace('/\n{3,}/', "\n\n", $text) ?? $text;
+
+        return trim($text);
+    }
+
+    /**
+     * Pastikan seluruh bagian XML di dalam DOCX valid sebelum dikirim ke pengguna.
+     */
+    private function assertValidDocx(string $path): void
+    {
+        $zip = new \ZipArchive;
+
+        if ($zip->open($path) !== true) {
+            throw new RuntimeException('File Word tidak dapat dibuka sebagai arsip ZIP.');
+        }
+
+        $previous = libxml_use_internal_errors(true);
+
+        try {
+            for ($index = 0; $index < $zip->numFiles; $index++) {
+                $name = (string) $zip->getNameIndex($index);
+
+                if (! preg_match('/\.(xml|rels)$/i', $name)) {
+                    continue;
+                }
+
+                $xml = $zip->getFromIndex($index);
+                if ($xml === false) {
+                    throw new RuntimeException("Bagian {$name} tidak dapat dibaca.");
+                }
+
+                libxml_clear_errors();
+
+                $document = new \DOMDocument;
+                $loaded = $document->loadXML($xml, LIBXML_NONET);
+                $errors = libxml_get_errors();
+
+                if (! $loaded || $errors !== []) {
+                    $message = isset($errors[0]) ? trim($errors[0]->message) : 'XML tidak valid';
+                    throw new RuntimeException("Bagian {$name} tidak valid: {$message}");
+                }
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+            $zip->close();
+        }
+    }
+
+    /**
      * Buat meeting draft tanpa dispatch job — dipakai simpan transkrip live
      * selama perekaman berjalan (POST /mom/draft).
      */
@@ -107,6 +443,9 @@ class MomController extends Controller
     /**
      * Buat meeting baru dari form (+audio opsional) dan jalankan pipeline MoM.
      * Pre-flight konfigurasi AI gagal → 422 tanpa dispatch job.
+     *
+     * Bila ada audio, berkas先去 konversi ke MP3 lebih dulu; pipeline MoM
+     * baru berjalan setelah konversi selesai. Lihat ADR 0007.
      */
     public function generate(StoreMeetingRequest $request): JsonResponse
     {
@@ -121,12 +460,21 @@ class MomController extends Controller
 
         $meeting = new Meeting($data);
         $meeting->user_id = $user->id;
-        $meeting->status = 'queued';
 
         if ($request->hasFile('audio')) {
-            $meeting->audio_path = $request->file('audio')->store('uploads/meetings');
+            $meeting->status = 'converting';
+            $meeting->follow_up = 'generate';
+            $meeting->audio_source_path = $request->file('audio')->store('uploads/meetings');
+            $meeting->progress_note = 'Menunggu konversi audio…';
+            $meeting->save();
+
+            ConvertMeetingAudio::dispatch($meeting->id);
+
+            return response()->json(['meeting_id' => $meeting->id]);
         }
 
+        $meeting->status = 'queued';
+        $meeting->follow_up = 'generate';
         $meeting->save();
 
         GenerateMeetingMinutes::dispatch($meeting->id);
@@ -195,6 +543,78 @@ class MomController extends Controller
     }
 
     /**
+     * Terima satu bagian berkas audio (chunked upload).
+     *
+     * Bagian digabung append ke berkas staging; jumlah byte yang sudah diterima
+     * dikembalikan agar browser dapat menghitung progres. Lihat ADR 0007.
+     */
+    public function uploadAudioChunk(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'upload_id' => ['required', 'string', 'max:64'],
+            'chunk' => ['required', 'file'],
+        ]);
+
+        $uploadId = (string) $data['upload_id'];
+        $chunk = $request->file('chunk');
+
+        $received = app(ChunkedUploadStore::class)->appendChunk(
+            (int) $request->user()->id,
+            $uploadId,
+            $chunk->getRealPath(),
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => ['upload_id' => $uploadId, 'bytes_received' => $received],
+        ]);
+    }
+
+    /**
+     * Selesaikan unggahan bertahap: gabungkan bagian, buat meeting, jalankan
+     * konversi MP3 lalu transkripsi. Lihat ADR 0007.
+     */
+    public function completeAudioUpload(StoreMeetingRequest $request): JsonResponse
+    {
+        $data = $request->validate([
+            'upload_id' => ['required', 'string', 'max:64'],
+            'filename' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'follow_up' => ['sometimes', 'nullable', 'in:transcribe,generate'],
+        ]);
+
+        $store = app(ChunkedUploadStore::class);
+        $uploadId = (string) $data['upload_id'];
+        $userId = (int) $request->user()->id;
+
+        $extension = strtolower(pathinfo((string) ($data['filename'] ?? ''), PATHINFO_EXTENSION));
+
+        if (! in_array($extension, ['mp3', 'wav', 'm4a', 'webm', 'ogg', 'flac'], true)) {
+            $extension = 'mp3';
+        }
+
+        $finalPath = $store->finalize($userId, $uploadId, $extension);
+
+        $meeting = new Meeting;
+        $meeting->user_id = $request->user()->id;
+        $meeting->audio_source_path = $finalPath;
+        $meeting->status = 'converting';
+        $meeting->follow_up = (string) ($data['follow_up'] ?? 'transcribe');
+        $meeting->progress_note = 'Menunggu konversi audio…';
+
+        $validated = Arr::except(
+            $request->safe()->only(array_keys($request->safe()->all())),
+            ['upload_id', 'filename', 'follow_up', 'audio'],
+        );
+
+        $meeting->fill($validated);
+        $meeting->save();
+
+        ConvertMeetingAudio::dispatch($meeting->id);
+
+        return response()->json(['meeting_id' => $meeting->id]);
+    }
+
+    /**
      * Transkripsi audio saja: tanpa {meeting} membuat meeting draft baru,
      * dengan {meeting} mengganti audio lama. Keduanya dispatch job STT.
      */
@@ -209,19 +629,32 @@ class MomController extends Controller
         if ($meeting === null) {
             $meeting = new Meeting;
             $meeting->user_id = $request->user()->id;
-            $meeting->audio_path = $file->store('uploads/meetings');
+            $meeting->status = 'converting';
+            $meeting->follow_up = 'transcribe';
+            $meeting->audio_source_path = $file->store('uploads/meetings');
+            $meeting->progress_note = 'Menunggu konversi audio…';
             $meeting->save();
         } else {
-            $oldAudioPath = $meeting->audio_path;
-            $meeting->audio_path = $file->store('uploads/meetings');
+            $oldAudioPath = (string) ($meeting->audio_source_path ?? '');
+            $oldConvertedPath = (string) ($meeting->audio_path ?? '');
+
+            $meeting->audio_source_path = $file->store('uploads/meetings');
+            $meeting->audio_path = null;
+            $meeting->status = 'converting';
+            $meeting->progress_note = 'Menunggu konversi audio…';
+            $meeting->progress_percent = null;
             $meeting->save();
 
-            if ($oldAudioPath !== null && $oldAudioPath !== '') {
+            if ($oldAudioPath !== '') {
                 Storage::disk('local')->delete($oldAudioPath);
+            }
+
+            if ($oldConvertedPath !== '') {
+                Storage::disk('local')->delete($oldConvertedPath);
             }
         }
 
-        TranscribeMeetingAudio::dispatch($meeting->id);
+        ConvertMeetingAudio::dispatch($meeting->id);
 
         return response()->json(['meeting_id' => $meeting->id]);
     }
@@ -416,12 +849,20 @@ class MomController extends Controller
     }
 
     /**
-     * Nama berkas unduhan: MoM-{title}.{ext} (karakter kontrol/kutip dibuang).
+     * Nama berkas unduhan: {Nama Meeting}-{Tgl Meeting}.{ext}.
+     * Bila nama meeting kosong: MoM-{Tgl Meeting}.{ext}.
      */
     private function downloadName(Meeting $meeting, string $extension): string
     {
-        $title = preg_replace('/[\x00-\x1F"]+/', '', (string) $meeting->title) ?? '';
+        $title = preg_replace('/[\x00-\x1F\x7F"\\\\\/:*?<>|]+/u', ' ', (string) $meeting->title) ?? '';
+        $title = trim(preg_replace('/\s+/u', ' ', $title) ?? '');
 
-        return "MoM-{$title}.{$extension}";
+        $date = $meeting->meeting_date?->format('dmY')
+            ?? $meeting->created_at?->format('dmY')
+            ?? now()->format('dmY');
+
+        $base = $title !== '' ? "{$title}-{$date}" : "MoM-{$date}";
+
+        return "{$base}.{$extension}";
     }
 }

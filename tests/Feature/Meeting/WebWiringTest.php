@@ -2,8 +2,7 @@
 
 namespace Tests\Feature\Meeting;
 
-use App\Jobs\GenerateMeetingMinutes;
-use App\Jobs\TranscribeMeetingAudio;
+use App\Jobs\ConvertMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\User;
@@ -51,13 +50,14 @@ class WebWiringTest extends TestCase
 
         $this->assertSame($user->id, $meeting->user_id);
         $this->assertSame('Rapat Wiring', $meeting->title);
-        $this->assertSame('queued', $meeting->status);
-        $this->assertNotNull($meeting->audio_path);
-        Storage::disk('local')->assertExists($meeting->audio_path);
+        // Pipeline baru: status converting setelah upload audio.
+        $this->assertSame('converting', $meeting->status);
+        $this->assertNotNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_source_path);
 
         Queue::assertPushed(
-            GenerateMeetingMinutes::class,
-            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+            ConvertMeetingAudio::class,
+            fn (ConvertMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
     }
 
@@ -76,13 +76,14 @@ class WebWiringTest extends TestCase
 
         $meeting = Meeting::findOrFail($response->json('meeting_id'));
 
-        $this->assertSame('draft', $meeting->status);
-        $this->assertNotNull($meeting->audio_path);
-        Storage::disk('local')->assertExists($meeting->audio_path);
+        // Pipeline baru: status converting setelah upload audio.
+        $this->assertSame('converting', $meeting->status);
+        $this->assertNotNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_source_path);
 
         Queue::assertPushed(
-            TranscribeMeetingAudio::class,
-            fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
+            ConvertMeetingAudio::class,
+            fn (ConvertMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
     }
 

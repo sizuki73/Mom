@@ -15,6 +15,7 @@ Aplikasi Laravel dengan Blade dan JavaScript biasa. Database menyimpan meeting d
 | Queue | `database` sebagai fallback konfigurasi; job memilih `transcribe` atau `generate` |
 | Audio | FFmpeg/FFprobe; binary lokal audit 9.0.1 |
 | PDF | `dompdf/dompdf` dan `league/commonmark` |
+| Word | `phpoffice/phpword` (ekspor `.docx`) |
 | API auth | Laravel Sanctum; web menggunakan session |
 | Frontend aktif | `resources/views/`, `public/js/mom.js`, `public/css/mom.css` |
 
@@ -26,8 +27,9 @@ Sumber dependency: [composer.json](../composer.json), [composer.lock](../compose
 - CRUD meeting, history, draft, pengisian ulang detail, dan autosave transkrip live.
 - Transkrip manual, Web Speech API, import teks dokumen di browser, dan upload audio.
 - STT langsung untuk file kecil dan pemrosesan per chunk dengan manifest persisten untuk file besar.
+- Audio diunggah bertahap (chunk) ke storage privat, lalu dikonversi ke MP3 lokal lewat `ConvertMeetingAudio` sebelum transkripsi. Audio hasil konversi dipakai ulang saat melanjutkan ke MoM (tanpa unggah ulang).
 - Generasi MoM lewat chat streaming; UI mengambil progress/hasil parsial lewat polling.
-- Ringkasan cepat sinkron, PDF/Markdown, clipboard, cetak, serta bantuan berbagi WhatsApp/email di browser.
+- Ringkasan cepat sinkron, PDF/Markdown/Word, clipboard, cetak, serta bantuan berbagi WhatsApp/email di browser. Nama berkas unduhan memakai `{Nama Meeting}-{ddmmyyyy}` atau `MoM-{ddmmyyyy}` bila nama kosong.
 - Slot Chat/STT terpisah dengan key terenkripsi dan provider/model per user. Kolom API key menampilkan 20 digit awal key yang tersimpan (key yang lebih pendek dari 20 karakter tidak menampilkan prefix agar key utuh tidak bocor); key tidak pernah hilang saat provider diganti. Kolom dikosongkan saat diklik agar paste key baru tersimpan utuh, dan backend menolak key yang ditempel di belakang prefix lama.
 - Pencarian model chat dan STT pada modal Pengaturan AI: kolom pencarian muncul saat dropdown model diaktifkan, menyaring daftar dan menampilkan jumlah model yang cocok.
 - OpenRouter STT: discovery berbasis output modality dan uji transkripsi mini.
@@ -37,12 +39,12 @@ Rincian route, batas fitur, serta test pemilik: [Feature Map](08_FEATURE_MAP.md)
 
 ## Alur yang harus dibedakan
 
-1. **Transkripsi saja:** upload → `TranscribeMeetingAudio` → transcript tersimpan → status `draft`. Tidak otomatis memulai generasi MoM.
+1. **Transkripsi saja:** upload (chunk) → `converting` (`ConvertMeetingAudio`) → `queued` → `TranscribeMeetingAudio` → transcript tersimpan → status `draft`. Tidak otomatis memulai generasi MoM.
 2. **Generasi:** `GenerateMeetingMinutes` men-transkripsi lebih dahulu hanya jika audio ada dan transcript kosong, lalu chat → PDF → `done`. Untuk audio besar, transkripsi berjalan asinkron lewat chunk dan job generasi dijadwalkan ulang oleh finalizer.
 3. **Transkrip live:** Web Speech API menghasilkan teks di browser, lalu disimpan sebagai draft. Jalur ini bukan arsip rekaman audio server.
 4. **Ringkasan cepat:** request sinkron, bukan tahap persisten baru pada pipeline queue.
 
-Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done`, `failed`. Daftar status pada dokumen target belum menjadi kontrak API.
+Status database sekarang: `draft`, `converting`, `queued`, `transcribing`, `generating`, `done`, `failed`. Daftar status pada dokumen target belum menjadi kontrak API.
 
 ## Batas reliabilitas
 
@@ -54,7 +56,7 @@ Status database sekarang: `draft`, `queued`, `transcribing`, `generating`, `done
 
 ## Hasil verifikasi terbaru
 
-Audit lokal menjalankan `php artisan test`: **260 lulus, 1257 assertions** (revisi 20 Oktober 2026 setelah GAP-02/GAP-09; audit awal mencatat 160/990 pada commit `2677651`). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 46 route.
+Audit lokal menjalankan `php artisan test`: **320 lulus, 1503 assertions** (revisi 21 Oktober 2026 setelah konversi audio, ekspor Word, dan penamaan berkas unduhan). Platform requirements Composer lolos; `node --check public/js/mom.js` selesai tanpa error; `route:list --except-vendor` menampilkan 56 route.
 
 Bukti lengkap dan batasnya ada di [Initial Audit](audits/INITIAL_AUDIT.md). Hasil ini tidak membuktikan ketahanan restart worker, performa audio panjang, kualitas AI, atau kesehatan server live.
 

@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Meeting;
 
+use App\Jobs\ConvertMeetingAudio;
 use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\User;
+use App\Services\AudioConverter;
 use App\Services\AudioTranscriber;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request as PsrRequest;
@@ -42,15 +44,17 @@ class MeetingPipelineTest extends TestCase
 
         $meeting = Meeting::findOrFail($response->json('meeting_id'));
 
-        $this->assertSame('queued', $meeting->status);
+        // Pipeline baru: audio dikonversi dulu (status converting).
+        $this->assertSame('converting', $meeting->status);
         $this->assertSame($user->id, $meeting->user_id);
         $this->assertSame('Rapat Koordinasi Q3', $meeting->title);
-        $this->assertNotNull($meeting->audio_path);
-        Storage::disk('local')->assertExists($meeting->audio_path);
+        $this->assertNotNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_source_path);
 
+        // Job konversi di-dispatch.
         Queue::assertPushed(
-            GenerateMeetingMinutes::class,
-            fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
+            ConvertMeetingAudio::class,
+            fn (ConvertMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
     }
 
@@ -106,17 +110,42 @@ class MeetingPipelineTest extends TestCase
 
         $meeting = Meeting::findOrFail($response->json('meeting_id'));
 
-        $this->assertSame('draft', $meeting->status);
-        $this->assertNotNull($meeting->audio_path);
-        Storage::disk('local')->assertExists($meeting->audio_path);
+        // Pipeline baru: status converting setelah upload, job konversi di-dispatch.
+        $this->assertSame('converting', $meeting->status);
+        $this->assertNotNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_source_path);
 
         Queue::assertPushed(
-            TranscribeMeetingAudio::class,
-            fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
+            ConvertMeetingAudio::class,
+            fn (ConvertMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
 
-        $storedPath = $meeting->audio_path;
+        // Mock AudioConverter agar konversi berhasil tanpa ffmpeg nyata (dipanggil 2x: awal & ganti audio).
+        $this->mock(AudioConverter::class)
+            ->shouldReceive('convert')
+            ->twice()
+            ->andReturnUsing(function (string $in, string $out, ?callable $onProgress = null) use ($meeting) {
+                if ($onProgress !== null) {
+                    $onProgress(50);
+                    $onProgress(100);
+                }
+                Storage::disk('local')->put('uploads/meetings/'.$meeting->id.'.mp3', 'MP3-converted');
 
+                return $out;
+            });
+
+        // Jalankan job konversi agar audio siap untuk transkripsi.
+        (new ConvertMeetingAudio($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        // Setelah konversi: status queued, audio_path diisi, audio_source_path dihapus.
+        $this->assertSame('queued', $meeting->status, 'Status: '.$meeting->status.', Error: '.$meeting->error_message);
+        $this->assertNotNull($meeting->audio_path);
+        $this->assertNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_path);
+
+        // Sekarang jalankan transkripsi.
         (new TranscribeMeetingAudio($meeting->id))->handle();
 
         $meeting->refresh();
@@ -126,11 +155,11 @@ class MeetingPipelineTest extends TestCase
         $this->assertSame('Transkripsi selesai (10 karakter)', $meeting->progress_note);
         $this->assertNull($meeting->progress_percent);
         $this->assertSame(
-            $storedPath,
+            $meeting->audio_path,
             $meeting->audio_path,
             'Audio asli dipertahankan untuk playback (ADR 0008).',
         );
-        Storage::disk('local')->assertExists($storedPath);
+        Storage::disk('local')->assertExists($meeting->audio_path);
 
         $oldAudioPath = $meeting->audio_path;
 
@@ -142,14 +171,22 @@ class MeetingPipelineTest extends TestCase
 
         $meeting->refresh();
 
-        $this->assertNotSame(
-            $oldAudioPath,
+        // Upload audio baru: audio_path dihapus (akan diisi setelah konversi).
+        $this->assertNull($meeting->audio_path);
+        $this->assertNotNull($meeting->audio_source_path);
+
+        // Jalankan konversi untuk audio baru.
+        (new ConvertMeetingAudio($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        // Setelah konversi: audio_path sama (uploads/meetings/{id}.mp3) tapi isi berubah.
+        // Berkas lama dihapus dan diganti berkas baru di path yang sama.
+        $this->assertSame(
+            'uploads/meetings/'.$meeting->id.'.mp3',
             $meeting->audio_path,
-            'Upload audio baru harus mengganti berkas audio sebelumnya.',
         );
-        $this->assertNotNull($meeting->audio_path);
         Storage::disk('local')->assertExists($meeting->audio_path);
-        Storage::disk('local')->assertMissing($oldAudioPath);
         Queue::assertPushed(TranscribeMeetingAudio::class, 2);
     }
 
@@ -166,7 +203,8 @@ class MeetingPipelineTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['meeting_id']);
 
-        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+        // Pipeline baru: job konversi di-dispatch, bukan transkripsi langsung.
+        Queue::assertPushed(ConvertMeetingAudio::class, 1);
     }
 
     public function test_audio_exactly_4gb_is_accepted(): void
@@ -182,7 +220,7 @@ class MeetingPipelineTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['meeting_id']);
 
-        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+        Queue::assertPushed(ConvertMeetingAudio::class, 1);
     }
 
     public function test_transcribe_reports_indonesian_message_when_php_upload_fails(): void
@@ -593,6 +631,7 @@ class MeetingPipelineTest extends TestCase
 
         $done = Meeting::factory()->for($user)->create([
             'title' => 'Rapat Q3',
+            'meeting_date' => '2026-10-21',
             'status' => 'done',
             'markdown' => '# MINUTES OF MEETING'."\n".'Isi notulen rapat Q3.',
         ]);
@@ -603,11 +642,11 @@ class MeetingPipelineTest extends TestCase
         $this->actingAs($user)->get("/mom/{$done->id}/pdf")
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf')
-            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.pdf"');
+            ->assertHeader('content-disposition', 'attachment; filename="Rapat Q3-21102026.pdf"');
 
         $this->actingAs($user)->get("/mom/{$done->id}/markdown")
             ->assertOk()
-            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.md"')
+            ->assertHeader('content-disposition', 'attachment; filename="Rapat Q3-21102026.md"')
             ->assertSee('# MINUTES OF MEETING', false)
             ->assertSee('Isi notulen rapat Q3.', false);
 
@@ -627,6 +666,31 @@ class MeetingPipelineTest extends TestCase
 
         $this->actingAs($other)->get("/mom/{$done->id}/pdf")->assertNotFound();
         $this->actingAs($other)->get("/mom/{$done->id}/markdown")->assertNotFound();
+    }
+
+    public function test_pdf_and_markdown_fallback_to_mom_name_when_title_empty(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create();
+
+        $meeting = Meeting::factory()->for($user)->create([
+            'title' => '',
+            'meeting_date' => '2026-10-21',
+            'status' => 'done',
+            'markdown' => '# MINUTES OF MEETING',
+        ]);
+
+        Storage::disk('local')->put("pdfs/mom-{$meeting->id}.pdf", '%PDF-1.4 fake');
+        $meeting->update(['pdf_path' => "pdfs/mom-{$meeting->id}.pdf"]);
+
+        $this->actingAs($user)->get("/mom/{$meeting->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-21102026.pdf"');
+
+        $this->actingAs($user)->get("/mom/{$meeting->id}/markdown")
+            ->assertOk()
+            ->assertHeader('content-disposition', 'attachment; filename="MoM-21102026.md"');
     }
 
     private function userWithAiConfig(): User

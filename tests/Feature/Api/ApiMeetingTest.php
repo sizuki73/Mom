@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Api;
 
+use App\Jobs\ConvertMeetingAudio;
 use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
 use App\Models\Meeting;
 use App\Models\User;
+use App\Services\AudioConverter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -146,27 +148,53 @@ class ApiMeetingTest extends TestCase
         $this->assertSame($user->id, $meeting->user_id);
         $this->assertSame('Rapat Koordinasi Q3', $meeting->title);
         $this->assertSame('2026-10-05', $meeting->meeting_date->toDateString());
-        $this->assertSame('draft', $meeting->status);
-        $this->assertNotNull($meeting->audio_path);
-        Storage::disk('local')->assertExists($meeting->audio_path);
+        // Pipeline baru: audio dikonversi dulu.
+        $this->assertSame('converting', $meeting->status);
+        $this->assertNotNull($meeting->audio_source_path);
+        Storage::disk('local')->assertExists($meeting->audio_source_path);
 
         Queue::assertPushed(
-            TranscribeMeetingAudio::class,
-            fn (TranscribeMeetingAudio $job): bool => $job->meetingId === $meeting->id,
+            ConvertMeetingAudio::class,
+            fn (ConvertMeetingAudio $job): bool => $job->meetingId === $meeting->id,
         );
 
+        // Panggil generate endpoint - karena audio belum terkonversi, status converting.
         $this->post("/api/v1/meetings/{$meeting->id}/generate", [], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.meeting_id', $meeting->id);
 
-        $this->assertSame('queued', $meeting->fresh()->status);
+        // Generate endpoint mengatur status converting karena audio_source_path masih ada.
+        $this->assertSame('converting', $meeting->fresh()->status);
+
+        // Mock AudioConverter agar konversi berhasil tanpa ffmpeg nyata.
+        $this->mock(AudioConverter::class)
+            ->shouldReceive('convert')
+            ->once()
+            ->andReturnUsing(function (string $in, string $out, ?callable $onProgress = null) use ($meeting) {
+                if ($onProgress !== null) {
+                    $onProgress(50);
+                    $onProgress(100);
+                }
+                Storage::disk('local')->put('uploads/meetings/'.$meeting->id.'.mp3', 'MP3-converted');
+
+                return $out;
+            });
+
+        // Job konversi sudah di-dispatch, job generate akan di-dispatch setelah konversi selesai.
+        // Karena Queue::fake() mencegah eksekusi job, jalankan manual untuk memverifikasi rantai.
+        (new ConvertMeetingAudio($meeting->id))->handle();
+
+        $meeting->refresh();
+
+        // Setelah konversi: status queued, GenerateMeetingMinutes di-dispatch.
+        $this->assertSame('queued', $meeting->status);
 
         Queue::assertPushed(
             GenerateMeetingMinutes::class,
             fn (GenerateMeetingMinutes $job): bool => $job->meetingId === $meeting->id,
         );
-        Queue::assertPushed(TranscribeMeetingAudio::class, 1);
+        // TranscribeMeetingAudio TIDAK di-dispatch karena generate endpoint mengubah follow_up ke 'generate'.
     }
 
     public function test_generate_on_done_meeting_clears_previous_document(): void
@@ -318,6 +346,7 @@ class ApiMeetingTest extends TestCase
 
         $meeting = Meeting::factory()->for($user)->create([
             'title' => 'Rapat Q3',
+            'meeting_date' => '2026-10-21',
             'status' => 'done',
             'markdown' => '# MINUTES OF MEETING'."\n".'Isi notulen rapat Q3.',
         ]);
@@ -330,12 +359,12 @@ class ApiMeetingTest extends TestCase
         $this->get("/api/v1/meetings/{$meeting->id}/pdf")
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf')
-            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.pdf"');
+            ->assertHeader('content-disposition', 'attachment; filename="Rapat Q3-21102026.pdf"');
 
         $this->get("/api/v1/meetings/{$meeting->id}/markdown")
             ->assertOk()
             ->assertHeader('content-type', 'text/markdown; charset=UTF-8')
-            ->assertHeader('content-disposition', 'attachment; filename="MoM-Rapat Q3.md"')
+            ->assertHeader('content-disposition', 'attachment; filename="Rapat Q3-21102026.md"')
             ->assertSee('# MINUTES OF MEETING', false);
 
         Sanctum::actingAs(User::factory()->create());

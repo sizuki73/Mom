@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'end_time',
     'duration',
     'audio_path',
+    'audio_source_path',
+    'follow_up',
     'transcript',
     'markdown',
     'pdf_path',

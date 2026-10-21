@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\MomController as WebMomController;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Requests\StoreMeetingRequest;
+use App\Jobs\ConvertMeetingAudio;
 use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
 use App\Models\AiSetting;
@@ -39,12 +40,18 @@ class MeetingController extends Controller
         $meeting->user_id = $request->user()->id;
 
         if ($request->hasFile('audio')) {
-            $meeting->audio_path = $request->file('audio')->store('uploads/meetings');
+            // Audio asli dikonversi ke MP3 lebih dulu oleh job konversi.
+            $meeting->status = 'converting';
+            $meeting->follow_up = 'transcribe';
+            $meeting->audio_source_path = $request->file('audio')->store('uploads/meetings');
+            $meeting->progress_note = 'Menunggu konversi audio…';
         }
 
         $meeting->save();
 
-        if ($request->boolean('auto_transcribe') && $meeting->audio_path !== null) {
+        if ($meeting->audio_source_path !== null) {
+            ConvertMeetingAudio::dispatch($meeting->id);
+        } elseif ($request->boolean('auto_transcribe')) {
             TranscribeMeetingAudio::dispatch($meeting->id);
         }
 
@@ -88,9 +95,22 @@ class MeetingController extends Controller
             $payload['pdf_path'] = null;
         }
 
+        // Audio yang belum terkonversi harus lewat job konversi lebih dulu.
+        $needsConversion = (string) ($meeting->audio_source_path ?? '') !== '';
+
+        if ($needsConversion) {
+            $payload['status'] = 'converting';
+            $payload['progress_note'] = 'Menunggu konversi audio…';
+            $payload['follow_up'] = 'generate';
+        }
+
         $meeting->update($payload);
 
-        GenerateMeetingMinutes::dispatch($meeting->id);
+        if ($needsConversion) {
+            ConvertMeetingAudio::dispatch($meeting->id);
+        } else {
+            GenerateMeetingMinutes::dispatch($meeting->id);
+        }
 
         return $this->ok(['meeting_id' => $meeting->id], 'Pembuatan MoM dijadwalkan.');
     }

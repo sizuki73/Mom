@@ -32,9 +32,13 @@ Route::middleware('auth')->prefix('mom')->name('mom.')->group(function () {
     Route::post('/draft', [MomController::class, 'draft'])->name('draft');
     Route::get('/{meeting}/status', [MomController::class, 'status'])->name('status');
     Route::post('/{meeting}/transcribe', [MomController::class, 'transcribe'])->name('meeting.transcribe');
+    Route::post('/{meeting}/generate', [MomController::class, 'generateFromExisting'])->name('meeting.generate');
     Route::post('/{meeting}/retry-transcription', [MomController::class, 'retryTranscription'])->name('meeting.retry-transcription');
+    Route::post('/audio/chunk', [MomController::class, 'uploadAudioChunk'])->name('audio.chunk');
+    Route::post('/audio/upload/complete', [MomController::class, 'completeAudioUpload'])->name('audio.upload-complete');
     Route::get('/{meeting}/pdf', [MomController::class, 'pdf'])->name('pdf');
     Route::get('/{meeting}/markdown', [MomController::class, 'markdown'])->name('markdown');
+    Route::get('/{meeting}/docx', [MomController::class, 'downloadDocx'])->name('docx');
     Route::get('/{meeting}/audio', [MomController::class, 'audio'])->name('meeting.audio');
     Route::get('/{meeting}/segments', [MomController::class, 'segments'])->name('meeting.segments');
     Route::get('/{meeting}', [MomController::class, 'show'])->name('show');

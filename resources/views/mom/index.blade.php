@@ -162,11 +162,13 @@
         <button class="btn btn-ghost" id="downloadBtn">Unduh .md</button>
         <button class="btn btn-ghost" id="printBtn">Cetak / PDF</button>
         <button class="btn btn-ghost" id="downloadPdfBtn" disabled>Unduh PDF</button>
+        <button class="btn btn-ghost" id="downloadDocxBtn" disabled>Unduh Word</button>
         <button class="btn btn-ghost btn-share" id="sharePdfBtn">📤 Bagikan PDF</button>
         <button class="btn btn-ghost" id="emailBtn">✉️ Email</button>
         <button class="btn btn-ghost" id="copyWaBtn">📋 Salin Ringkasan</button>
         <button class="btn btn-ghost" id="whatsappBtn">💬 WhatsApp</button>
         <button class="btn btn-ghost" id="retryTranscriptionBtn" style="display:none;">🔁 Coba Lagi Transkripsi</button>
+        <button class="btn btn-primary" id="continueToMomBtn" style="display:none;">Lanjutkan ke MoM</button>
       </div>
     </div>
     <div class="doc-body" id="docBody">
