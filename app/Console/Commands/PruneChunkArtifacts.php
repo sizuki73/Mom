@@ -3,7 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Models\TranscriptionRun;
+use App\Services\ChunkedUploadStore;
 use Illuminate\Console\Command;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -18,22 +20,27 @@ class PruneChunkArtifacts extends Command
 {
     protected $signature = 'mom:prune-chunk-artifacts
                             {--older-than-days=7 : Umur minimum run gagal (hari) sebelum artefaknya dihapus}
+                            {--staging-older-than-hours=24 : Umur minimum berkas staging unggahan (jam) sebelum dihapus}
                             {--limit=200 : Maksimum direktori yang diproses per eksekusi}
                             {--dry-run : Tampilkan rencana tanpa menghapus apa pun}';
 
-    protected $description = 'Hapus artefak chunk transkripsi yang orphan atau sudah tidak dibutuhkan';
+    protected $description = 'Hapus artefak chunk transkripsi dan staging unggahan yang orphan atau kedaluwarsa';
 
     public function handle(): int
     {
         $olderThanDays = max(0, (int) $this->option('older-than-days'));
+        $stagingHours = max(0, (int) $this->option('staging-older-than-hours'));
         $limit = max(1, (int) $this->option('limit'));
         $dryRun = (bool) $this->option('dry-run');
 
         $disk = Storage::disk('local');
         $root = 'chunks';
 
+        $stagingRemoved = $this->pruneStaging($disk, $stagingHours, $dryRun);
+
         if (! $disk->exists($root)) {
             $this->info('Tidak ada direktori chunks — tidak ada yang dibersihkan.');
+            $this->info("Staging: {$stagingRemoved} berkas dihapus.");
 
             return self::SUCCESS;
         }
@@ -83,13 +90,55 @@ class PruneChunkArtifacts extends Command
         }
 
         $this->info(sprintf(
-            'Selesai. %d direktori diperiksa, %d dihapus, %d dipertahankan.',
+            'Selesai. %d direktori diperiksa, %d dihapus, %d dipertahankan. Staging: %d berkas dihapus.',
             $processed,
             $removed,
             $kept,
+            $stagingRemoved,
         ));
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Hapus berkas staging unggahan yang sudah lama tidak diperbarui.
+     *
+     * Berkas `.part` yang tertinggal karena unggahan gagal/dibatalkan dapat
+     * berukuran ratusan MB dan menahan kuota. Berkas yang masih aktif diunggah
+     * terus diperbarui mtime-nya, sehingga tidak tersentuh ambang ini.
+     */
+    private function pruneStaging(FilesystemAdapter $disk, int $hours, bool $dryRun): int
+    {
+        $root = ChunkedUploadStore::STAGING_DIR;
+
+        if (! $disk->exists($root)) {
+            return 0;
+        }
+
+        $cutoff = now()->subHours($hours)->getTimestamp();
+        $removed = 0;
+
+        foreach ($disk->files($root) as $file) {
+            $normalized = str_replace('\\', '/', $file);
+
+            if (! str_ends_with($normalized, '.part') || dirname($normalized) !== $root) {
+                continue;
+            }
+
+            if ($disk->lastModified($file) > $cutoff) {
+                continue;
+            }
+
+            $this->line(($dryRun ? 'Akan dihapus: ' : 'Menghapus: ').$file);
+
+            if (! $dryRun) {
+                $disk->delete($file);
+            }
+
+            $removed++;
+        }
+
+        return $removed;
     }
 
     /**

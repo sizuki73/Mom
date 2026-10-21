@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Meeting;
 
+use App\Exceptions\InsufficientStorageException;
 use App\Jobs\ConvertMeetingAudio;
 use App\Jobs\GenerateMeetingMinutes;
 use App\Jobs\TranscribeMeetingAudio;
@@ -219,6 +220,26 @@ class AudioConversionTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.bytes_received', 8);
+    }
+
+    public function test_chunk_upload_returns_clear_message_when_storage_quota_is_exhausted(): void
+    {
+        $user = $this->user();
+
+        $this->mock(ChunkedUploadStore::class, function ($mock): void {
+            $mock->shouldReceive('appendChunk')
+                ->once()
+                ->andThrow(new InsufficientStorageException('Kuota penyimpanan server habis.'));
+        });
+
+        $response = $this->actingAs($user)->post('/mom/audio/chunk', [
+            'upload_id' => 'upload-uji',
+            'chunk' => UploadedFile::fake()->createWithContent('chunk.bin', 'ABCDEFGH'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertStatus(507)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Kuota penyimpanan server habis. Hapus audio lama atau tingkatkan kuota, lalu unggah ulang.');
     }
 
     public function test_upload_complete_creates_meeting_and_starts_conversion(): void

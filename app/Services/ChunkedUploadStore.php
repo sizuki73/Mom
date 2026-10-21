@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\InsufficientStorageException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -80,15 +81,30 @@ class ChunkedUploadStore
             throw new \RuntimeException('Gagal menyimpan bagian berkas.');
         }
 
+        $failure = null;
+
         try {
             $copied = stream_copy_to_stream($source, $handle);
+        } catch (\Throwable $e) {
+            $failure = $e;
+            $copied = false;
         } finally {
             fclose($source);
             fclose($handle);
         }
 
-        if ($copied === false) {
-            throw new \RuntimeException('Gagal menyimpan bagian berkas.');
+        if ($failure !== null || $copied === false) {
+            // Bagian yang setengah tertulis tidak boleh dipertahankan: unggahan
+            // berikutnya memakai id baru, dan sisa berkas hanya memakan kuota.
+            @unlink($absolute);
+
+            $message = $failure?->getMessage() ?? (error_get_last()['message'] ?? '');
+
+            if ($this->isStorageExhausted($message)) {
+                throw new InsufficientStorageException('Kuota penyimpanan server habis saat menyimpan audio.', 0, $failure);
+            }
+
+            throw new \RuntimeException('Gagal menyimpan bagian berkas.', 0, $failure);
         }
 
         return (int) $disk->size($target);
@@ -134,5 +150,18 @@ class ChunkedUploadStore
         }
 
         return $name;
+    }
+
+    /**
+     * Deteksi kegagalan tulis karena kuota/ruang penyimpanan habis.
+     */
+    private function isStorageExhausted(string $message): bool
+    {
+        $message = strtolower($message);
+
+        return str_contains($message, 'disk quota exceeded')
+            || str_contains($message, 'no space left on device')
+            || str_contains($message, 'errno=122')
+            || str_contains($message, 'errno=28');
     }
 }

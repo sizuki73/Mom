@@ -98,6 +98,33 @@ class PruneChunkArtifactsTest extends TestCase
         Storage::disk('local')->assertExists('chunks/orphan-run');
     }
 
+    public function test_stale_staging_upload_is_removed_but_fresh_is_kept(): void
+    {
+        Storage::fake('local');
+        $stale = 'uploads/staging/1-lama.part';
+        $fresh = 'uploads/staging/1-baru.part';
+        Storage::disk('local')->put($stale, 'x');
+        Storage::disk('local')->put($fresh, 'x');
+        touch(Storage::disk('local')->path($stale), now()->subHours(48)->getTimestamp());
+
+        $this->artisan('mom:prune-chunk-artifacts')->assertSuccessful();
+
+        Storage::disk('local')->assertMissing($stale);
+        Storage::disk('local')->assertExists($fresh);
+    }
+
+    public function test_dry_run_keeps_stale_staging_upload(): void
+    {
+        Storage::fake('local');
+        $stale = 'uploads/staging/1-lama.part';
+        Storage::disk('local')->put($stale, 'x');
+        touch(Storage::disk('local')->path($stale), now()->subHours(48)->getTimestamp());
+
+        $this->artisan('mom:prune-chunk-artifacts', ['--dry-run' => true])->assertSuccessful();
+
+        Storage::disk('local')->assertExists($stale);
+    }
+
     public function test_command_is_idempotent(): void
     {
         Storage::fake('local');

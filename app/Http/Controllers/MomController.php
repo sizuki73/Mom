@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InsufficientStorageException;
 use App\Exceptions\NineRouterException;
 use App\Http\Requests\StoreMeetingRequest;
 use App\Jobs\ConvertMeetingAudio;
@@ -558,11 +559,20 @@ class MomController extends Controller
         $uploadId = (string) $data['upload_id'];
         $chunk = $request->file('chunk');
 
-        $received = app(ChunkedUploadStore::class)->appendChunk(
-            (int) $request->user()->id,
-            $uploadId,
-            $chunk->getRealPath(),
-        );
+        try {
+            $received = app(ChunkedUploadStore::class)->appendChunk(
+                (int) $request->user()->id,
+                $uploadId,
+                $chunk->getRealPath(),
+            );
+        } catch (InsufficientStorageException $e) {
+            report($e);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Kuota penyimpanan server habis. Hapus audio lama atau tingkatkan kuota, lalu unggah ulang.',
+            ], 507);
+        }
 
         return response()->json([
             'success' => true,
