@@ -34,7 +34,7 @@ Aturan interpretasi: dokumen berlabel AS-IS adalah kondisi source. Dokumen targe
 Jalankan dari root repository.
 
 ```sh
-php artisan test                 # suite; baseline 303 test / 1401 assertions (+7 concurrency, lihat catatan)
+php artisan test                 # suite; baseline 330 lulus / 1533 assertions (+7 concurrency, lihat catatan)
 composer test                    # config:clear + artisan test
 vendor/bin/pint --dirty          # format PHP sebelum commit
 node --check public/js/mom.js    # cek sintaks JS; tidak ada build step
@@ -43,7 +43,8 @@ php artisan serve                # server lokal
 php artisan migrate --seed       # database lokal; seeder admin khusus development
 php artisan mom:recover-transcriptions   # pulihkan chunk transkripsi yang menggantung
 php artisan mom:prune-chunk-artifacts    # bersihkan artefak chunk yang orphan
-php artisan schedule:list              # lihat jadwal recovery & sweep (butuh cron schedule:run)
+php artisan mom:prune-meeting-audio      # hapus MP3 hasil konversi yang lebih tua dari 90 hari
+php artisan schedule:list              # lihat jadwal recovery, sweep & retensi (butuh cron schedule:run)
 ```
 
 Worker queue harus dijalankan terpisah untuk kedua nama queue:
